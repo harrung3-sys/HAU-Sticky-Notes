@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>3D Sticky Notes</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1e293b, #0f172a);
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding-bottom: 95px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .notes-feed {
+      max-width: 400px;
+      margin: 0 auto;
+      padding: 46px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 48px;
+    }
+
+    .note-card {
+      position: relative;
+      width: 100%;
+    }
+
+    .note-textarea {
+      width: 100%;
+      min-height: 36px;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: #1f2937;
+      font-size: 18px;
+      line-height: 1.3;
+      text-align: center;
+      overflow: hidden;
+    }
+
+    .fab-add {
+      position: fixed;
+      right: 20px;
+      bottom: 22px;
+      padding: 13px 20px;
+      border: none;
+      border-radius: 999px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      box-shadow: 0 10px 26px rgba(37, 99, 235, 0.45);
+      cursor: pointer;
+      z-index: 60;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div style="font-weight:700; font-size:16px;">📌 Sticky Notes</div>
+    <span id="sync-status" style="font-size:13px; color:#34d399; font-weight:600;">● Live</span>
+  </header>
+
+  <input id="mobile-image-picker" type="file" accept="image/*,.heic,.heif,.hif,.avif,.tif,.tiff,.bmp,.webp,.jfif,.dng" multiple style="display:none" />
+  <main id="notes-feed" class="notes-feed"></main>
+
+  <button class="fab-add" onclick="createNote()">+ Ghi chú mới</button>
+
+  <script src="/shared.js"></script>
+  <script src="/paper-picker.js"></script>
+  <script>
+    const {
+      PAPER_COLORS,
+      PIN_COLORS,
+      normalizeNote,
+      formatCreatedDate,
+      compressImageFile
+    } = window.HAU_NOTES_SHARED;
+
+    let notes = [];
+    let selectedId = null;
+    let colorPickerNoteId = null;
+    let drawingNoteId = null;
+    let ws = null;
+    let isEditingId = null;
+    let activeBlockPos = { noteId: null, blockIdx: -1 };
+    let pendingFocusBlockId = null;
+    let activeInkColor = '#1e293b';
+    let pendingImageNoteId = null;
+
+    function connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+      ws.onopen = () => {
+        const el = document.getElementById('sync-status');
+        el.style.color = '#34d399';
+        el.textContent = '● Live';
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'init' || msg.type === 'sync') {
+          notes = (msg.notes || []).map(normalizeNote);
+          render();
+        }
+      };
+
+      ws.onclose = () => {
+        const el = document.getElementById('sync-status');
+        el.style.color = '#fbbf24';
+        el.textContent = '↻ Đang kết nối...';
+        setTimeout(connectWs, 1500);
+      };
+    }
+
+    function send(payload) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    function createNote() {
+      const id = 'note-' + Date.now();
+      const tilts = [-1.5, 1.3, -0.8, 1.4];
+      const now = Date.now();
+      const note = {
+        id,
+        mode: 'mixed',
+        blocks: [{ id: 'b-' + now, kind: 'text', text: 'Ghi chú mới...', todos: [], images: [] }],
+        drawing: null,
+        x: 60 + (notes.length % 4) * 55,
+        y: 60 + (notes.length % 3) * 55,
+        tilt: tilts[notes.length % tilts.length],
+        tint: 0,
+        pinColor: 0,
+        locked: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      notes.unshift(note);
+      selectedId = id;
+      send({ type: 'create', note });
+      render();
+    }
+
+    function addBlock(id, kind, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      const hasCursor = activeBlockPos.noteId === n.id && activeBlockPos.blockIdx >= 0 && activeBlockPos.blockIdx < n.blocks.length;
+      const insertIdx = hasCursor ? activeBlockPos.blockIdx + 1 : n.blocks.length;
+      if (kind === 'text') {
+        const newBlk = { id: 'b-' + Date.now(), kind: 'text', text: '', todos: [], images: [] };
+        n.blocks.splice(insertIdx, 0, newBlk);
+        activeBlockPos = { noteId: n.id, blockIdx: insertIdx };
+        pendingFocusBlockId = newBlk.id;
+      } else if (kind === 'todo') {
+        const curBlk = hasCursor ? n.blocks[activeBlockPos.blockIdx] : null;
+        if (curBlk && curBlk.kind === 'todo') {
+          curBlk.todos.push({ id: 't-' + Date.now(), text: '', done: false });
+          pendingFocusBlockId = curBlk.id;
+        } else {
+          const newBlk = { id: 'b-' + Date.now(), kind: 'todo', text: '', todos: [{ id: 't-' + Date.now(), text: '', done: false }], images: [] };
+          n.blocks.splice(insertIdx, 0, newBlk);
+          activeBlockPos = { noteId: n.id, blockIdx: insertIdx };
+          pendingFocusBlockId = newBlk.id;
+        }
+      }
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function moveBlock(id, idx, dir, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      const targetIdx = idx + dir;
+      if (targetIdx < 0 || targetIdx >= n.blocks.length) return;
+      const tmp = n.blocks[idx];
+      n.blocks[idx] = n.blocks[targetIdx];
+      n.blocks[targetIdx] = tmp;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function removeBlock(id, idx, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.blocks.splice(idx, 1);
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function toggleDrawMode(id, e) {
+      e.stopPropagation();
+      drawingNoteId = drawingNoteId === id ? null : id;
+      selectedId = id;
+      render();
+    }
+
+    function toggleColorPicker(id, e) {
+      e.stopPropagation();
+      colorPickerNoteId = colorPickerNoteId === id ? null : id;
+      selectedId = id;
+      render();
+    }
+
+    function setPaperColor(id, idx, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.tint = idx;
+      send({ type: 'update', note: { id: n.id, tint: n.tint } });
+      render();
+    }
+
+    function setPinColor(id, idx, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.pinColor = idx;
+      send({ type: 'update', note: { id: n.id, pinColor: n.pinColor } });
+      render();
+    }
+
+    function deleteNote(id, e) {
+      e.stopPropagation();
+      notes = notes.filter((x) => x.id !== id);
+      if (selectedId === id) selectedId = null;
+      if (drawingNoteId === id) drawingNoteId = null;
+      send({ type: 'delete', id });
+      render();
+    }
+
+    function pickImagesForNote(id, e) {
+      if (e) e.stopPropagation();
+      pendingImageNoteId = id;
+      document.getElementById('mobile-image-picker').click();
+    }
+
+    document.getElementById('mobile-image-picker').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0 || !pendingImageNoteId) return;
+      const targetId = pendingImageNoteId;
+      const compressed = await window.HAU_NOTES_SHARED.compressImageFiles(files);
+      if (compressed.length === 0) { e.target.value = ''; return; }
+      const n = notes.find((x) => x.id === targetId);
+      if (n) {
+        const hasCursor = activeBlockPos.noteId === n.id && activeBlockPos.blockIdx >= 0 && activeBlockPos.blockIdx < n.blocks.length;
+        let imgBlock = null;
+        if (hasCursor) {
+          const curBlk = n.blocks[activeBlockPos.blockIdx];
+          if (curBlk && curBlk.kind === 'images') {
+            imgBlock = curBlk;
+          } else {
+            const insertIdx = activeBlockPos.blockIdx + 1;
+            imgBlock = { id: 'b-' + Date.now(), kind: 'images', text: '', todos: [], images: [] };
+            n.blocks.splice(insertIdx, 0, imgBlock);
+            activeBlockPos = { noteId: n.id, blockIdx: insertIdx };
+          }
+        } else {
+          imgBlock = n.blocks.find((b) => b.kind === 'images');
+          if (!imgBlock) {
+            imgBlock = { id: 'b-' + Date.now(), kind: 'images', text: '', todos: [], images: [] };
+            n.blocks.push(imgBlock);
+          }
+        }
+        imgBlock.images = (imgBlock.images || []).concat(compressed);
+        send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+        render();
+      }
+      e.target.value = '';
+    });
+
+    function formatDueLabel(due) {
+      if (!due) return '⏰';
+      const d = new Date(due);
+      if (isNaN(d.getTime())) return due;
+      const now = new Date();
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+      if (sameDay) return `⏰ ${hh}:${mm}`;
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mo = String(d.getMonth() + 1).padStart(2, '0');
+      return `${dd}/${mo} ${hh}:${mm}`;
+    }
+
+    function isOverdue(due, done) {
+      if (!due || done) return false;
+      const d = new Date(due);
+      return !isNaN(d.getTime()) && d.getTime() < Date.now();
+    }
+
+    function autoResizeTextarea(ta) {
+      ta.style.height = 'auto';
+      ta.style.height = Math.max(32, ta.scrollHeight) + 'px';
+    }
+
+    function autoResizeTodo(ta) {
+      ta.style.height = 'auto';
+      ta.style.height = Math.max(20, ta.scrollHeight) + 'px';
+    }
+
+    function wrapBlockWithControls(n, idx, innerEl) {
+      const wrap = document.createElement('div');
+      wrap.className = 'block-item';
+      const ctrls = document.createElement('div');
+      ctrls.className = 'block-controls';
+      if (idx > 0) {
+        const up = document.createElement('button');
+        up.className = 'blk-btn';
+        up.textContent = '▲';
+        up.addEventListener('click', (e) => moveBlock(n.id, idx, -1, e));
+        ctrls.appendChild(up);
+      }
+      if (idx < n.blocks.length - 1) {
+        const down = document.createElement('button');
+        down.className = 'blk-btn';
+        down.textContent = '▼';
+        down.addEventListener('click', (e) => moveBlock(n.id, idx, 1, e));
+        ctrls.appendChild(down);
+      }
+      const del = document.createElement('button');
+      del.className = 'blk-btn del';
+      del.textContent = '✕';
+      del.addEventListener('click', (e) => removeBlock(n.id, idx, e));
+      ctrls.appendChild(del);
+      wrap.append(ctrls, innerEl);
+      return wrap;
+    }
+
+    function render() {
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl.classList.contains('note-textarea') || activeEl.classList.contains('todo-input')) && isEditingId) {
+        return;
+      }
+
+      const feed = document.getElementById('notes-feed');
+      feed.innerHTML = '';
+
+      notes.forEach((n) => {
+        normalizeNote(n);
+        const isDrawOn = drawingNoteId === n.id;
+        const card = document.createElement('div');
+        card.className = `note-card ${selectedId === n.id ? 'selected' : ''} ${isDrawOn ? 'drawing-active' : ''}`;
+        const paperObj = PAPER_COLORS[n.tint || 0] || PAPER_COLORS[0];
+        const pinObj = PIN_COLORS[n.pinColor || 0] || PIN_COLORS[0];
+        const tintCss = paperObj.filter === 'none' ? '' : paperObj.filter;
+        const pinCss = pinObj.filter === 'none' ? '' : pinObj.filter;
+        const filterStr = `drop-shadow(-4px 10px 14px rgba(0,0,0,0.4)) ${tintCss}`;
+        const paperSwatches = PAPER_COLORS.map((c, i) => `<button class="swatch ${(n.tint || 0) === i ? 'active' : ''}" style="background:${c.swatch}" onclick="setPaperColor('${n.id}', ${i}, event)"></button>`).join('');
+        const pinSwatches = PIN_COLORS.map((c, i) => `<button class="swatch ${(n.pinColor || 0) === i ? 'active' : ''}" style="background:${c.swatch}" onclick="setPinColor('${n.id}', ${i}, event)"></button>`).join('');
+
+        card.innerHTML = `
+          <div class="color-popover ${colorPickerNoteId === n.id ? 'open' : ''}" onclick="event.stopPropagation()">
+            <div class="palette-row"><span class="palette-label">Giấy</span>${paperSwatches}</div>
+            <div class="palette-row"><span class="palette-label">Kẹp</span>${pinSwatches}</div>
+          </div>
+          <div class="floating-toolbar">
+            <button class="tb-btn" onclick="addBlock('${n.id}', 'text', event)">📝</button>
+            <button class="tb-btn" onclick="addBlock('${n.id}', 'todo', event)">☑️</button>
+            <button class="tb-btn" onclick="pickImagesForNote('${n.id}', event)">🖼️</button>
+            <button class="tb-btn ${isDrawOn ? 'active' : ''}" onclick="toggleDrawMode('${n.id}', event)">✏️</button>
+            <span class="tb-sep"></span>
+            <button class="tb-btn ${colorPickerNoteId === n.id ? 'active' : ''}" onclick="toggleColorPicker('${n.id}', event)">🎨</button>
+            <button class="tb-btn" onclick="event.stopPropagation(); createNote()">➕</button>
+            <button class="tb-btn danger" onclick="deleteNote('${n.id}', event)">🗑️</button>
+          </div>
+          <div class="paper-outline">
+            <img src="/assets/sticky_note.png?v=clip3" class="note-img" style="filter:${filterStr};" alt="Sticky Note" />
+            <img src="/assets/pushpin.png?v=clip3" class="pin-overlay" style="filter:${pinCss || 'none'};" alt="" />
+            <div class="note-date">${formatCreatedDate(n.createdAt || n.updatedAt)}</div>
+          </div>
+        `;
+
+        const paperOutline = card.querySelector('.paper-outline');
+        const body = document.createElement('div');
+        body.className = 'note-body';
+        const scroll = document.createElement('div');
+        scroll.className = 'note-scroll';
+
+        n.blocks.forEach((blk, idx) => {
+          if (blk.kind === 'text') {
+            const textarea = document.createElement('textarea');
+            textarea.className = 'note-textarea handwriting';
+            textarea.placeholder = 'Viết ghi chú...';
+            textarea.value = blk.text || '';
+            textarea.rows = 1;
+            let syncTimer = null;
+            textarea.addEventListener('focus', () => { isEditingId = n.id; selectedId = n.id; activeBlockPos = { noteId: n.id, blockIdx: idx }; });
+            textarea.addEventListener('input', () => {
+              blk.text = textarea.value;
+              autoResizeTextarea(textarea);
+              clearTimeout(syncTimer);
+              syncTimer = setTimeout(() => send({ type: 'update', note: { id: n.id, blocks: n.blocks } }), 180);
+            });
+            textarea.addEventListener('blur', () => { isEditingId = null; send({ type: 'update', note: { id: n.id, blocks: n.blocks } }); });
+            scroll.appendChild(wrapBlockWithControls(n, idx, textarea));
+            requestAnimationFrame(() => autoResizeTextarea(textarea));
+          } else if (blk.kind === 'todo') {
+            const list = document.createElement('div');
+            list.className = 'todo-list';
+            (blk.todos || []).forEach((item) => {
+              const row = document.createElement('div');
+              row.className = 'todo-row';
+              const chk = document.createElement('input');
+              chk.type = 'checkbox';
+              chk.className = 'todo-check';
+              chk.checked = Boolean(item.done);
+              const inp = document.createElement('textarea');
+              inp.rows = 1;
+              inp.spellcheck = false;
+              inp.className = `todo-input handwriting ${item.done ? 'done' : ''}`;
+              inp.value = item.text || '';
+              chk.addEventListener('change', (e) => {
+                e.stopPropagation();
+                item.done = chk.checked;
+                inp.classList.toggle('done', item.done);
+                dueBtn.classList.toggle('done', item.done);
+                dueBtn.classList.toggle('overdue', isOverdue(item.due, item.done));
+                send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+              });
+
+              const dueWrap = document.createElement('span');
+              dueWrap.className = 'todo-due-wrap';
+              const dueBtn = document.createElement('button');
+              dueBtn.type = 'button';
+              dueBtn.className = `todo-due-pill ${!item.due ? 'empty' : ''} ${item.done ? 'done' : ''} ${isOverdue(item.due, item.done) ? 'overdue' : ''}`;
+              dueBtn.textContent = formatDueLabel(item.due);
+              dueBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                window.openPaperPicker(item.due, (newDue) => {
+                  item.due = newDue;
+                  send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+                  render();
+                });
+              });
+              dueWrap.appendChild(dueBtn);
+              let tSync = null;
+              inp.addEventListener('focus', () => { isEditingId = n.id; selectedId = n.id; activeBlockPos = { noteId: n.id, blockIdx: idx }; });
+              inp.addEventListener('input', () => {
+                item.text = inp.value;
+                autoResizeTodo(inp);
+                clearTimeout(tSync);
+                tSync = setTimeout(() => send({ type: 'update', note: { id: n.id, blocks: n.blocks } }), 180);
+              });
+              inp.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+              });
+              inp.addEventListener('blur', () => { isEditingId = null; send({ type: 'update', note: { id: n.id, blocks: n.blocks } }); });
+              const del = document.createElement('button');
+              del.className = 'todo-del';
+              del.textContent = '✕';
+              del.addEventListener('click', (e) => {
+                e.stopPropagation();
+                blk.todos = blk.todos.filter((t) => t.id !== item.id);
+                send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+                render();
+              });
+              row.append(chk, inp, dueWrap, del);
+              list.appendChild(row);
+              requestAnimationFrame(() => autoResizeTodo(inp));
+            });
+            const addBtn = document.createElement('button');
+            addBtn.className = 'todo-add-btn';
+            addBtn.textContent = '+ Thêm việc';
+            addBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              blk.todos.push({ id: 't-' + Date.now(), text: '', done: false });
+              send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+              render();
+            });
+            list.appendChild(addBtn);
+            scroll.appendChild(wrapBlockWithControls(n, idx, list));
+          } else if (blk.kind === 'images') {
+            const grid = document.createElement('div');
+            grid.className = `images-grid ${(blk.images || []).length === 1 ? 'single' : ''}`;
+            (blk.images || []).forEach((src, imgIdx) => {
+              const tile = document.createElement('div');
+              tile.className = 'photo-tile';
+              const img = document.createElement('img');
+              img.src = src;
+              const del = document.createElement('button');
+              del.className = 'photo-del';
+              del.textContent = '✕';
+              del.addEventListener('click', (e) => {
+                e.stopPropagation();
+                blk.images.splice(imgIdx, 1);
+                if (blk.images.length === 0) n.blocks.splice(idx, 1);
+                send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+                render();
+              });
+              tile.append(img, del);
+              grid.appendChild(tile);
+            });
+            scroll.appendChild(wrapBlockWithControls(n, idx, grid));
+          }
+        });
+
+        body.appendChild(scroll);
+        paperOutline.appendChild(body);
+
+        if (n.drawing || isDrawOn) {
+          const canvas = document.createElement('canvas');
+          canvas.className = 'draw-layer';
+          canvas.width = 240;
+          canvas.height = 190;
+          const ctx = canvas.getContext('2d');
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 3;
+          if (n.drawing) {
+            const img = new Image();
+            img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            img.src = n.drawing;
+          }
+          let drawingNow = false;
+          function getPos(e) {
+            const r = canvas.getBoundingClientRect();
+            return { x: ((e.clientX - r.left) / r.width) * canvas.width, y: ((e.clientY - r.top) / r.height) * canvas.height };
+          }
+          canvas.addEventListener('pointerdown', (e) => {
+            if (!isDrawOn) return;
+            e.stopPropagation();
+            canvas.setPointerCapture(e.pointerId);
+            drawingNow = true;
+            const p = getPos(e);
+            if (activeInkColor === 'ERASE') {
+              ctx.globalCompositeOperation = 'destination-out';
+              ctx.lineWidth = 14;
+            } else {
+              ctx.globalCompositeOperation = 'source-over';
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = activeInkColor;
+            }
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+          });
+          canvas.addEventListener('pointermove', (e) => {
+            if (!drawingNow) return;
+            const p = getPos(e);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          });
+          canvas.addEventListener('pointerup', () => {
+            if (!drawingNow) return;
+            drawingNow = false;
+            n.drawing = canvas.toDataURL('image/png');
+            send({ type: 'update', note: { id: n.id, drawing: n.drawing } });
+          });
+          paperOutline.appendChild(canvas);
+
+          if (isDrawOn) {
+            const tools = document.createElement('div');
+            tools.className = 'draw-tools';
+            ['#1e293b', '#2563eb', '#dc2626'].forEach((color) => {
+              const dot = document.createElement('span');
+              dot.className = `ink-dot ${activeInkColor === color ? 'active' : ''}`;
+              dot.style.background = color;
+              dot.addEventListener('click', (e) => {
+                e.stopPropagation();
+                activeInkColor = color;
+                tools.querySelectorAll('.ink-dot, .erase-tool').forEach((d) => d.classList.remove('active'));
+                dot.classList.add('active');
+              });
+              tools.appendChild(dot);
+            });
+            const eraseBtn = document.createElement('button');
+            eraseBtn.className = `tb-btn erase-tool ${activeInkColor === 'ERASE' ? 'active' : ''}`;
+            eraseBtn.textContent = '🧽';
+            eraseBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              activeInkColor = 'ERASE';
+              tools.querySelectorAll('.ink-dot, .erase-tool').forEach((d) => d.classList.remove('active'));
+              eraseBtn.classList.add('active');
+            });
+            tools.appendChild(eraseBtn);
+            const clr = document.createElement('button');
+            clr.className = 'tb-btn';
+            clr.textContent = '🧹';
+            clr.addEventListener('click', (e) => {
+              e.stopPropagation();
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              n.drawing = '';
+              send({ type: 'update', note: { id: n.id, drawing: '' } });
+            });
+            tools.appendChild(clr);
+            const doneBtn = document.createElement('button');
+            doneBtn.className = 'tb-btn';
+            doneBtn.textContent = '✓';
+            doneBtn.addEventListener('click', (e) => toggleDrawMode(n.id, e));
+            tools.appendChild(doneBtn);
+            paperOutline.appendChild(tools);
+          }
+        }
+
+        const dateEl = card.querySelector('.note-date');
+        dateEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const d = new Date(n.createdAt || n.updatedAt || Date.now());
+          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T12:00`;
+          window.openPaperPicker(iso, (picked) => {
+            if (!picked) return;
+            const nd = new Date(picked);
+            if (!isNaN(nd.getTime())) {
+              n.createdAt = nd.getTime();
+              send({ type: 'update', note: { id: n.id, createdAt: n.createdAt } });
+              render();
+            }
+          });
+        });
+
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.floating-toolbar, .color-popover, .block-controls, .draw-tools, .todo-check, .todo-del, .todo-add-btn, .photo-del')) return;
+          selectedId = n.id;
+          document.querySelectorAll('.note-card').forEach((el) => el.classList.remove('selected'));
+          card.classList.add('selected');
+        });
+
+        feed.appendChild(card);
+      });
+    }
+
+    document.body.addEventListener('click', (e) => {
+      if (!e.target.closest('.note-card')) {
+        selectedId = null;
+        colorPickerNoteId = null;
+        drawingNoteId = null;
+        document.querySelectorAll('.note-card').forEach((el) => el.classList.remove('selected', 'drawing-active'));
+        document.querySelectorAll('.color-popover').forEach((el) => el.classList.remove('open'));
+      }
+    });
+
+    connectWs();
+  </script>
+</body>
+</html>

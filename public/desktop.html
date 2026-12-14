@@ -1,0 +1,2067 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Sticky Notes — Desktop</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    #desktop-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    .note-card {
+      position: absolute;
+      width: 275px;
+      cursor: grab;
+      touch-action: none;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .note-card:hover {
+      z-index: 25;
+    }
+
+    .note-card:hover .note-img {
+      filter: drop-shadow(-8px 18px 22px rgba(0, 0, 0, 0.44)) var(--note-tint, brightness(1.02)) !important;
+    }
+
+    .note-card:active {
+      cursor: grabbing;
+    }
+
+    .note-card.locked {
+      cursor: default;
+    }
+
+    .note-textarea {
+      width: 100%;
+      min-height: 36px;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: #1f2937;
+      font-size: 18px;
+      line-height: 1.3;
+      text-align: center;
+      overflow: hidden;
+      cursor: text;
+    }
+
+    /* Control dock removed for a pure, clutter-free desktop */
+
+    #qr-modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 100;
+    }
+
+    #qr-modal.open {
+      display: flex;
+    }
+
+    .qr-card {
+      background: #ffffff;
+      color: #0f172a;
+      padding: 22px;
+      border-radius: 20px;
+      width: 310px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    #vault-modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 105;
+    }
+
+    #vault-modal.open {
+      display: flex;
+    }
+
+    .vault-card {
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(14px);
+      color: #f8fafc;
+      padding: 18px;
+      border-radius: 20px;
+      width: 460px;
+      max-height: 75vh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .vault-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .vault-search {
+      flex: 1;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .vault-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 50vh;
+    }
+
+    .vault-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .v-btn {
+      border: none;
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+    }
+
+    .v-btn.on {
+      background: rgba(16, 185, 129, 0.24);
+      color: #34d399;
+    }
+  </style>
+</head>
+<body>
+  <div id="desktop-stage"></div>
+  <input id="global-image-picker" type="file" accept="image/*,.heic,.heif,.hif,.avif,.tif,.tiff,.bmp,.webp,.jfif,.dng" multiple style="display:none" />
+
+  <div id="vault-modal" class="interactive-el" onclick="closeVault()">
+    <div class="vault-card" onclick="event.stopPropagation()">
+      <div class="vault-head" style="flex-wrap:wrap; gap:6px;">
+        <strong style="font-size:15px; margin-right:auto;">📂 Kho Lưu Trữ Note</strong>
+        <button id="notify-btn" class="v-btn on" onclick="toggleNotifySetting()">🔔 Nhắc việc: BẬT</button>
+        <button class="v-btn" title="Xem thử thông báo góc dưới phải" onclick="testToastNotification()">✨ Thử</button>
+        <button id="autostart-btn" class="v-btn" onclick="toggleAutostart()">🚀 Mở cùng Windows: TẮT</button>
+        <button class="v-btn" onclick="openQrModal(); closeVault();">📱 QR</button>
+        <button class="v-btn" onclick="closeVault()">Đóng</button>
+      </div>
+      <input id="vault-search" class="vault-search" type="text" placeholder="🔍 Tìm kiếm ghi chú trong kho..." oninput="renderVault()" />
+      <div id="vault-list" class="vault-list"></div>
+    </div>
+  </div>
+
+  <div id="qr-modal" class="interactive-el" onclick="closeQrModal()">
+    <div class="qr-card" onclick="event.stopPropagation()">
+      <h3 style="margin:0 0 6px; font-size:17px;">Kết nối Điện thoại</h3>
+      <p style="margin:0 0 12px; font-size:13px; color:#475569;">
+        Đảm bảo điện thoại dùng <strong>cùng Wi-Fi</strong>, sau đó mở camera quét mã QR này:
+      </p>
+      <img id="qr-img" src="" alt="QR Code" style="width:200px; height:200px; margin:0 auto; display:block;" />
+      <div id="qr-url" style="margin-top:10px; font-size:12px; color:#2563eb; word-break:break-all; font-weight:600;"></div>
+      <button onclick="closeQrModal()" style="margin-top:14px; padding:8px 18px; border:none; border-radius:10px; background:#0f172a; color:#fff; font-weight:600; cursor:pointer;">
+        Đóng
+      </button>
+    </div>
+  </div>
+
+  <script src="/shared.js"></script>
+  <script src="/paper-picker.js"></script>
+  <script>
+    const {
+      PAPER_COLORS,
+      PIN_COLORS,
+      normalizeNote,
+      formatCreatedDate,
+      formatDueLabel,
+      isOverdue,
+      compressImageFile,
+      isHiddenByCollapse
+    } = window.HAU_NOTES_SHARED;
+
+    const PEN_SVG = `<svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+      <path d="M23.5 3.5 L28.5 8.5 L11 26 L4.5 27.5 L6 21 Z" fill="#2563EB" stroke="#1E3A8A" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M20.5 6.5 L25.5 11.5" stroke="#93C5FD" stroke-width="2"/>
+      <path d="M6 21 L11 26 L4.5 27.5 Z" fill="#FDE68A" stroke="#1E3A8A" stroke-width="1"/>
+      <path d="M5.2 24.8 L7.2 26.8 L4.5 27.5 Z" fill="#0F172A"/>
+    </svg>`;
+
+    const ERASER_SVG = `<svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+      <g transform="rotate(-22 16 16)">
+        <rect x="6" y="8" width="20" height="14" rx="3" fill="#FDA4AF" stroke="#9F1239" stroke-width="1.4"/>
+        <rect x="17" y="8" width="9" height="14" rx="2" fill="#93C5FD" stroke="#1E40AF" stroke-width="1.2"/>
+        <line x1="17" y1="8.5" x2="17" y2="21.5" stroke="#FFFFFF" stroke-width="1.2"/>
+      </g>
+    </svg>`;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const monIdx = Number(urlParams.get('mon')) || 0;
+    const monCount = Number(urlParams.get('mcount')) || 1;
+
+    let notes = [];
+    let selectedId = null;
+    let colorPickerNoteId = null;
+    let drawingNoteId = null;
+    let alwaysOnTop = false;
+    let ws = null;
+    let dragState = null;
+    let resizeState = null;
+    let blockDrag = null;
+    let todoDrag = null;
+    let isEditingId = null;
+    let activeBlockPos = { noteId: null, blockIdx: -1, caretPos: null };
+    let pendingFocusBlockId = null;
+    let activeInkColor = '#1e293b';
+    let lastPenColor = '#1e293b';
+    let penSize = 3;
+    let eraserSize = 18;
+
+    function makeDrawCursor(mode, color, size) {
+      if (mode === 'eraser') {
+        const d = Math.max(18, Math.min(44, Math.round(size)));
+        const r = Math.max(6, Math.floor(d / 2) - 2);
+        const cx = Math.floor(d / 2) + 4;
+        const cy = Math.floor(d / 2) + 4;
+        const w = d + 12;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}" viewBox="0 0 ${w} ${w}">`
+          + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="rgba(253,164,175,0.22)" stroke="#0f172a" stroke-width="1.4"/>`
+          + `<g transform="translate(${cx - 2},${cy - 2}) rotate(-22)">`
+          + `<rect x="0" y="0" width="12" height="8" rx="2" fill="#FDA4AF" stroke="#9F1239" stroke-width="1.1"/>`
+          + `<rect x="7" y="0" width="5" height="8" rx="1.5" fill="#93C5FD" stroke="#1E40AF" stroke-width="1"/>`
+          + `</g></svg>`;
+        return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${cx} ${cy}, crosshair`;
+      }
+      const c = color || '#1e293b';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">`
+        + `<path d="M17.5 2.5 L21.5 6.5 L8 20 L2.5 21.5 L4 16 Z" fill="${c}" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>`
+        + `<path d="M17.5 2.5 L21.5 6.5 L8 20 L2.5 21.5 L4 16 Z" fill="none" stroke="#0f172a" stroke-width="0.9" stroke-linejoin="round"/>`
+        + `<path d="M4 16 L8 20 L2.5 21.5 Z" fill="#FDE68A" stroke="#0f172a" stroke-width="0.8"/>`
+        + `</svg>`;
+      return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 2 22, crosshair`;
+    }
+    let pendingImageNoteId = null;
+
+    const nativeBridge = {
+      syncHitRects() {
+        if (!window.ipc) return;
+        const modalOpen =
+          document.getElementById('qr-modal').classList.contains('open') ||
+          document.getElementById('vault-modal').classList.contains('open') ||
+          Boolean(document.getElementById('paper-picker')?.classList.contains('open'));
+        const els = document.querySelectorAll('.note-card, .floating-toolbar, .color-popover.open');
+        const rects = [];
+        els.forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            rects.push({ x: r.left - 8, y: r.top - 45, w: r.width + 16, h: r.height + 53 });
+          }
+        });
+        window.ipc.postMessage(JSON.stringify({ cmd: 'update-hit-rects', rects, modal_open: modalOpen }));
+      },
+      toggleAlwaysOnTop(flag) {
+        if (window.desktopBridge) {
+          window.desktopBridge.toggleAlwaysOnTop(flag);
+        } else if (window.ipc) {
+          window.ipc.postMessage(JSON.stringify({ cmd: 'toggle-always-on-top', value: Boolean(flag) }));
+        }
+      },
+      setDragging(flag) {
+        if (window.ipc) {
+          window.ipc.postMessage(JSON.stringify({ cmd: 'set-dragging', value: Boolean(flag) }));
+        }
+      }
+    };
+
+    window.addEventListener('resize', () => nativeBridge.syncHitRects());
+    window.syncDesktopHitRects = () => nativeBridge.syncHitRects();
+
+    function connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+      ws.onopen = () => {};
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'init' || msg.type === 'sync') {
+          if (msg.type === 'sync' && (dragState || resizeState || blockDrag || todoDrag)) {
+            return;
+          }
+          if (msg.type === 'sync' && Date.now() - lastLocalSendAt < 350) {
+            return;
+          }
+          const stripPos = (arr) => JSON.stringify(arr.map(({ x, y, updatedAt, ...rest }) => rest));
+          const prevMonNotes = notes.filter((n) => n.visible !== false && (n.monitor || 0) === monIdx);
+          const incoming = (msg.notes || []).map(normalizeNote);
+          if (msg.type === 'init' && notes.length > 0 && JSON.stringify(notes) === JSON.stringify(incoming)) {
+            return;
+          }
+          notes = incoming;
+          if (monIdx === 0 && msg.type === 'init' && notes.filter((n) => n.visible !== false).length === 0) {
+            createNote();
+            return;
+          }
+          const activeEl = document.activeElement;
+          if (msg.type === 'sync' && activeEl && (activeEl.classList.contains('note-textarea') || activeEl.classList.contains('todo-input')) && isEditingId) {
+            return;
+          }
+          const nextMonNotes = notes.filter((n) => n.visible !== false && (n.monitor || 0) === monIdx);
+          if (msg.type === 'sync' && prevMonNotes.length > 0 && prevMonNotes.length === nextMonNotes.length && stripPos(prevMonNotes) === stripPos(nextMonNotes)) {
+            let allFound = true;
+            for (const n of nextMonNotes) {
+              const cardEl = document.querySelector(`.note-card[data-note-id="${n.id}"]`);
+              if (!cardEl) { allFound = false; break; }
+              cardEl.style.left = `${n.x ?? 50}px`;
+              cardEl.style.top = `${n.y ?? 50}px`;
+            }
+            if (allFound) {
+              nativeBridge.syncHitRects();
+              return;
+            }
+          }
+          render();
+        }
+      };
+
+      ws.onclose = () => {
+        setTimeout(connectWs, 1500);
+      };
+    }
+
+    let lastLocalSendAt = 0;
+    let isPickingFile = false;
+
+    function send(payload) {
+      lastLocalSendAt = Date.now();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    function createNote() {
+      const id = 'note-' + Date.now();
+      const tilts = [-1.6, 1.3, -0.9, 1.5];
+      const now = Date.now();
+      const note = {
+        id,
+        mode: 'mixed',
+        blocks: [{ id: 'b-' + now, kind: 'text', text: 'Ghi chú mới...', todos: [], images: [] }],
+        drawing: null,
+        x: 60 + (notes.length % 4) * 55,
+        y: 60 + (notes.length % 3) * 55,
+        monitor: monIdx,
+        tilt: tilts[notes.length % tilts.length],
+        tint: 0,
+        pinColor: 0,
+        locked: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      notes.unshift(note);
+      selectedId = id;
+      send({ type: 'create', note });
+      render();
+    }
+
+    function insertBlockAtCursor(n, newBlk) {
+      const hasCursor = activeBlockPos.noteId === n.id && activeBlockPos.blockIdx >= 0 && activeBlockPos.blockIdx < n.blocks.length;
+      const insertIdx = hasCursor ? activeBlockPos.blockIdx + 1 : n.blocks.length;
+      const curBlk = hasCursor ? n.blocks[activeBlockPos.blockIdx] : null;
+      let splitTail = null;
+      if (curBlk && curBlk.kind === 'text' && activeBlockPos.caretPos !== null) {
+        const val = curBlk.text || '';
+        const lineEnd = val.indexOf('\n', activeBlockPos.caretPos);
+        if (lineEnd !== -1) {
+          const afterText = val.slice(lineEnd + 1);
+          if (afterText.length > 0) {
+            curBlk.text = val.slice(0, lineEnd);
+            splitTail = { id: 'b-' + (Date.now() + 2), kind: 'text', text: afterText, todos: [], images: [] };
+          }
+        }
+      }
+      n.blocks.splice(insertIdx, 0, newBlk);
+      if (splitTail) {
+        n.blocks.splice(insertIdx + 1, 0, splitTail);
+      }
+      activeBlockPos = { noteId: n.id, blockIdx: insertIdx, caretPos: null };
+      pendingFocusBlockId = newBlk.id;
+    }
+
+    function addBlock(id, kind, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      const hasCursor = activeBlockPos.noteId === n.id && activeBlockPos.blockIdx >= 0 && activeBlockPos.blockIdx < n.blocks.length;
+      if (kind === 'text') {
+        insertBlockAtCursor(n, { id: 'b-' + Date.now(), kind: 'text', text: '', todos: [], images: [] });
+      } else if (kind === 'todo') {
+        const curBlk = hasCursor ? n.blocks[activeBlockPos.blockIdx] : null;
+        if (curBlk && curBlk.kind === 'todo') {
+          curBlk.todos.push({ id: 't-' + Date.now(), text: '', done: false });
+          pendingFocusBlockId = curBlk.id;
+        } else {
+          insertBlockAtCursor(n, {
+            id: 'b-' + Date.now(),
+            kind: 'todo',
+            text: '',
+            todos: [{ id: 't-' + Date.now(), text: '', done: false }],
+            images: []
+          });
+        }
+      }
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function getSubtreeCount(list, startIdx) {
+      const baseLevel = (list[startIdx] && list[startIdx].level) || 0;
+      let count = 1;
+      while (startIdx + count < list.length && ((list[startIdx + count].level || 0) > baseLevel)) {
+        count += 1;
+      }
+      return count;
+    }
+
+    function moveBlock(id, idx, dir, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n || !n.blocks[idx]) return;
+      const baseLevel = n.blocks[idx].level || 0;
+      const count = getSubtreeCount(n.blocks, idx);
+      if (dir < 0) {
+        if (idx <= 0) return;
+        let prevStart = idx - 1;
+        while (prevStart > 0 && (n.blocks[prevStart].level || 0) > baseLevel) {
+          prevStart -= 1;
+        }
+        const group = n.blocks.splice(idx, count);
+        n.blocks.splice(prevStart, 0, ...group);
+      } else {
+        const nextIdx = idx + count;
+        if (nextIdx >= n.blocks.length) return;
+        const nextCount = getSubtreeCount(n.blocks, nextIdx);
+        const group = n.blocks.splice(idx, count);
+        n.blocks.splice(idx + nextCount, 0, ...group);
+      }
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function removeBlock(id, idx, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.blocks.splice(idx, 1);
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function indentBlock(id, idx, delta, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n || !n.blocks[idx]) return;
+      const cur = n.blocks[idx].level || 0;
+      const next = Math.max(0, Math.min(3, cur + delta));
+      if (next === cur) return;
+      n.blocks[idx].level = next;
+      pendingFocusBlockId = n.blocks[idx].id;
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function toggleCollapseBlock(id, idx, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n || !n.blocks[idx]) return;
+      n.blocks[idx].collapsed = !n.blocks[idx].collapsed;
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function toggleCollapseTodo(id, blockIdx, todoIdx, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      const blk = n && n.blocks[blockIdx];
+      if (!blk || !blk.todos || !blk.todos[todoIdx]) return;
+      blk.todos[todoIdx].collapsed = !blk.todos[todoIdx].collapsed;
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function indentTodoItem(id, blockIdx, todoIdx, delta, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      const blk = n && n.blocks[blockIdx];
+      if (!blk || !blk.todos || !blk.todos[todoIdx]) return;
+      const cur = blk.todos[todoIdx].level || 0;
+      const next = Math.max(0, Math.min(3, cur + delta));
+      if (next === cur) return;
+      blk.todos[todoIdx].level = next;
+      pendingFocusBlockId = blk.todos[todoIdx].id;
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function moveTodoItem(id, blockIdx, todoIdx, dir, e) {
+      if (e) e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      const blk = n && n.blocks[blockIdx];
+      if (!blk || !blk.todos || !blk.todos[todoIdx]) return;
+      const baseLevel = blk.todos[todoIdx].level || 0;
+      const count = getSubtreeCount(blk.todos, todoIdx);
+      if (dir < 0) {
+        if (todoIdx <= 0) return;
+        let prevStart = todoIdx - 1;
+        while (prevStart > 0 && (blk.todos[prevStart].level || 0) > baseLevel) {
+          prevStart -= 1;
+        }
+        const group = blk.todos.splice(todoIdx, count);
+        blk.todos.splice(prevStart, 0, ...group);
+        pendingFocusBlockId = group[0].id;
+      } else {
+        const nextIdx = todoIdx + count;
+        if (nextIdx >= blk.todos.length) return;
+        const nextCount = getSubtreeCount(blk.todos, nextIdx);
+        const group = blk.todos.splice(todoIdx, count);
+        blk.todos.splice(todoIdx + nextCount, 0, ...group);
+        pendingFocusBlockId = group[0].id;
+      }
+      isEditingId = null;
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function toggleDrawMode(id, e) {
+      e.stopPropagation();
+      drawingNoteId = drawingNoteId === id ? null : id;
+      selectedId = id;
+      render();
+    }
+
+    function toggleLock(id, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.locked = !n.locked;
+      send({ type: 'update', note: { id: n.id, locked: n.locked } });
+      render();
+    }
+
+    function toggleColorPicker(id, e) {
+      e.stopPropagation();
+      colorPickerNoteId = colorPickerNoteId === id ? null : id;
+      selectedId = id;
+      render();
+    }
+
+    function setPaperColor(id, idx, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.tint = idx;
+      send({ type: 'update', note: { id: n.id, tint: n.tint } });
+      render();
+    }
+
+    function setPinColor(id, idx, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.pinColor = idx;
+      send({ type: 'update', note: { id: n.id, pinColor: n.pinColor } });
+      render();
+    }
+
+    function duplicateNote(id, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      const copy = {
+        ...JSON.parse(JSON.stringify(n)),
+        id: 'note-' + Date.now(),
+        x: (n.x || 50) + 28,
+        y: (n.y || 50) + 28,
+        locked: false,
+        updatedAt: Date.now()
+      };
+      notes.unshift(copy);
+      selectedId = copy.id;
+      send({ type: 'create', note: copy });
+      render();
+    }
+
+    function moveToMonitor(id, e) {
+      if (e) e.stopPropagation();
+      if (monCount <= 1) return;
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.monitor = ((n.monitor || 0) + 1) % monCount;
+      n.x = 80;
+      n.y = Math.max(50, Math.min(480, n.y || 80));
+      if (selectedId === id) selectedId = null;
+      send({ type: 'update', note: { id: n.id, monitor: n.monitor, x: n.x, y: n.y } });
+      render();
+    }
+
+    function hideFromDesktop(id, e) {
+      e.stopPropagation();
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.visible = false;
+      if (selectedId === id) selectedId = null;
+      if (drawingNoteId === id) drawingNoteId = null;
+      send({ type: 'update', note: { id: n.id, visible: false } });
+      render();
+    }
+
+    function deleteNote(id, e) {
+      e.stopPropagation();
+      notes = notes.filter((x) => x.id !== id);
+      if (selectedId === id) selectedId = null;
+      if (drawingNoteId === id) drawingNoteId = null;
+      send({ type: 'delete', id });
+      render();
+    }
+
+    function toggleAlwaysOnTop() {
+      alwaysOnTop = !alwaysOnTop;
+      document.getElementById('aot-btn').classList.toggle('active', alwaysOnTop);
+      nativeBridge.toggleAlwaysOnTop(alwaysOnTop);
+    }
+
+    async function openQrModal() {
+      const res = await fetch('/api/info');
+      const data = await res.json();
+      document.getElementById('qr-img').src = data.qrDataUrl;
+      document.getElementById('qr-url').textContent = data.mobileUrl;
+      document.getElementById('qr-modal').classList.add('open');
+      nativeBridge.syncHitRects();
+    }
+
+    function closeQrModal() {
+      document.getElementById('qr-modal').classList.remove('open');
+      nativeBridge.syncHitRects();
+    }
+
+    async function openVault(e) {
+      if (e) e.stopPropagation();
+      document.getElementById('vault-modal').classList.add('open');
+      updateNotifyBtn();
+      renderVault();
+      nativeBridge.syncHitRects();
+      try {
+        const res = await fetch('/api/autostart');
+        const data = await res.json();
+        updateAutostartBtn(Boolean(data.enabled));
+      } catch {}
+    }
+
+    function updateNotifyBtn() {
+      const btn = document.getElementById('notify-btn');
+      if (!btn) return;
+      const on = localStorage.getItem('hau_sticky_notify_on') !== '0';
+      btn.classList.toggle('on', on);
+      btn.textContent = on ? '🔔 Nhắc việc: BẬT' : '🔕 Nhắc việc: TẮT';
+    }
+
+    function toggleNotifySetting() {
+      const next = localStorage.getItem('hau_sticky_notify_on') === '0';
+      localStorage.setItem('hau_sticky_notify_on', next ? '1' : '0');
+      updateNotifyBtn();
+      try {
+        const bus = new BroadcastChannel('hau_sticky_bus');
+        bus.postMessage({ type: 'notify-setting', enabled: next });
+        bus.close();
+      } catch {}
+    }
+
+    function testToastNotification() {
+      closeVault();
+      try {
+        const bus = new BroadcastChannel('hau_sticky_bus');
+        bus.postMessage({ type: 'test-notify' });
+        bus.close();
+      } catch {}
+    }
+
+    function closeVault() {
+      document.getElementById('vault-modal').classList.remove('open');
+      nativeBridge.syncHitRects();
+    }
+
+    function updateAutostartBtn(enabled) {
+      const btn = document.getElementById('autostart-btn');
+      btn.classList.toggle('on', enabled);
+      btn.textContent = enabled ? '🚀 Mở cùng Windows: BẬT' : '🚀 Mở cùng Windows: TẮT';
+    }
+
+    async function toggleAutostart() {
+      const btn = document.getElementById('autostart-btn');
+      const next = !btn.classList.contains('on');
+      try {
+        const res = await fetch('/api/autostart', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: next })
+        });
+        const data = await res.json();
+        updateAutostartBtn(Boolean(data.enabled));
+      } catch {}
+    }
+
+    function toggleDesktopVisible(id) {
+      const n = notes.find((x) => x.id === id);
+      if (!n) return;
+      n.visible = n.visible === false ? true : false;
+      send({ type: 'update', note: { id: n.id, visible: n.visible } });
+      render();
+      renderVault();
+    }
+
+    function getNoteSummary(n) {
+      normalizeNote(n);
+      for (const b of n.blocks) {
+        if (b.kind === 'text' && b.text && b.text.trim()) return b.text.trim();
+        if (b.kind === 'todo' && b.todos && b.todos.length) return `☑️ ${b.todos[0].text || 'To-Do'} (${b.todos.length})`;
+        if (b.kind === 'images' && b.images && b.images.length) return `🖼️ ${b.images.length} ảnh`;
+      }
+      return 'Ghi chú trống';
+    }
+
+    function renderVault() {
+      const listEl = document.getElementById('vault-list');
+      if (!listEl) return;
+      const q = (document.getElementById('vault-search').value || '').toLowerCase().trim();
+      listEl.innerHTML = '';
+
+      notes.forEach((n) => {
+        const title = getNoteSummary(n);
+        if (q && !title.toLowerCase().includes(q)) return;
+        const paperObj = PAPER_COLORS[n.tint || 0] || PAPER_COLORS[0];
+        const isVis = n.visible !== false;
+
+        const item = document.createElement('div');
+        item.className = 'vault-item';
+        item.innerHTML = `
+          <span style="width:12px; height:12px; border-radius:50%; background:${paperObj.swatch}; flex-shrink:0;"></span>
+          <div style="min-width:0; flex:1;">
+            <div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:600; font-size:13px;">${title.replace(/</g, '&lt;')}</div>
+            <div style="font-size:11px; color:#94a3b8;">${formatCreatedDate(n.createdAt || n.updatedAt)} · ${isVis ? 'Đang hiện trên Desktop' : 'Đang ẩn trong kho'}</div>
+          </div>
+          <button class="v-btn" onclick="toggleDesktopVisible('${n.id}')">${isVis ? 'Ẩn' : 'Hiện'}</button>
+          <button class="v-btn" style="color:#fda4af;" onclick="deleteNote('${n.id}', event); renderVault();">🗑️</button>
+        `;
+        listEl.appendChild(item);
+      });
+    }
+
+    function appendImagesToNote(n, compressedUrls) {
+      const hasCursor = activeBlockPos.noteId === n.id && activeBlockPos.blockIdx >= 0 && activeBlockPos.blockIdx < n.blocks.length;
+      let imgBlock = null;
+      if (hasCursor) {
+        const curBlk = n.blocks[activeBlockPos.blockIdx];
+        if (curBlk && curBlk.kind === 'images') {
+          imgBlock = curBlk;
+        } else {
+          imgBlock = { id: 'b-' + Date.now(), kind: 'images', text: '', todos: [], images: [] };
+          insertBlockAtCursor(n, imgBlock);
+        }
+      } else {
+        imgBlock = n.blocks.find((b) => b.kind === 'images');
+        if (!imgBlock) {
+          imgBlock = { id: 'b-' + Date.now(), kind: 'images', text: '', todos: [], images: [] };
+          n.blocks.push(imgBlock);
+        }
+      }
+      imgBlock.images = (imgBlock.images || []).concat(compressedUrls);
+      send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+      render();
+    }
+
+    function pickImagesForNote(id, e) {
+      if (e) e.stopPropagation();
+      pendingImageNoteId = id;
+      isPickingFile = true;
+      document.getElementById('global-image-picker').click();
+    }
+
+    document.getElementById('global-image-picker').addEventListener('cancel', () => {
+      isPickingFile = false;
+    });
+
+    document.getElementById('global-image-picker').addEventListener('change', async (e) => {
+      isPickingFile = false;
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0 || !pendingImageNoteId) return;
+      const targetId = pendingImageNoteId;
+      const compressed = await window.HAU_NOTES_SHARED.compressImageFiles(files);
+      if (compressed.length === 0) { e.target.value = ''; return; }
+      const n = notes.find((x) => x.id === targetId);
+      if (n) appendImagesToNote(n, compressed);
+      e.target.value = '';
+    });
+
+    document.addEventListener('paste', async (e) => {
+      if (!selectedId) return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgFiles = items
+        .filter((item) => item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+      if (imgFiles.length === 0) return;
+      const compressed = await window.HAU_NOTES_SHARED.compressImageFiles(imgFiles);
+      if (compressed.length === 0) return;
+      const n = notes.find((x) => x.id === selectedId);
+      if (n) appendImagesToNote(n, compressed);
+    });
+
+    function autoResizeTextarea(ta) {
+      ta.style.height = 'auto';
+      ta.style.height = Math.max(32, ta.scrollHeight) + 'px';
+    }
+
+    function autoResizeTodo(ta) {
+      ta.style.height = 'auto';
+      ta.style.height = Math.max(20, ta.scrollHeight) + 'px';
+    }
+
+    function wrapBlockWithControls(n, idx, innerEl) {
+      const wrap = document.createElement('div');
+      const blk = n.blocks[idx];
+      if (blk && blk.id) wrap.dataset.blockId = blk.id;
+      const subtreeCount = getSubtreeCount(n.blocks, idx);
+      const hasChildren = subtreeCount > 1;
+      wrap.className = `block-item lvl-${(blk && blk.level) || 0}${hasChildren ? ' has-children' : ''}`;
+      const blkId = blk ? blk.id : '';
+      if (hasChildren) {
+        const cBtn = document.createElement('button');
+        cBtn.type = 'button';
+        cBtn.className = `collapse-btn ${blk.collapsed ? 'is-collapsed' : ''}`;
+        cBtn.title = blk.collapsed ? `Mở rộng (${subtreeCount - 1} mục con)` : 'Thu gọn các mục con';
+        cBtn.innerHTML = blk.collapsed ? `▸<span class="collapse-badge">+${subtreeCount - 1}</span>` : '▾';
+        cBtn.addEventListener('click', (e) => toggleCollapseBlock(n.id, idx, e));
+        wrap.appendChild(cBtn);
+      }
+      wrap.addEventListener('pointerdown', () => {
+        activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: activeBlockPos.noteId === n.id && activeBlockPos.blockIdx === idx ? activeBlockPos.caretPos : null };
+      });
+      if (pendingFocusBlockId && pendingFocusBlockId === blkId) {
+        pendingFocusBlockId = null;
+        requestAnimationFrame(() => {
+          wrap.scrollIntoView({ block: 'nearest' });
+          const inputs = wrap.querySelectorAll('.note-textarea, .todo-input');
+          const target = inputs.length ? inputs[inputs.length - 1] : null;
+          if (target) target.focus();
+        });
+      }
+
+      const ctrls = document.createElement('div');
+      ctrls.className = 'block-controls';
+
+      const dragHandle = document.createElement('span');
+      dragHandle.className = 'blk-drag';
+      dragHandle.title = 'Kéo thả sang tờ note khác';
+      dragHandle.textContent = '⋮⋮';
+      dragHandle.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const blk = n.blocks[idx];
+        const ghost = document.createElement('div');
+        ghost.className = 'drag-ghost';
+        if (blk.kind === 'text') ghost.textContent = '📝 ' + (blk.text || 'Chữ');
+        else if (blk.kind === 'todo') ghost.textContent = `☑️ To-Do (${(blk.todos || []).length})`;
+        else ghost.textContent = `🖼️ Ảnh (${(blk.images || []).length})`;
+        ghost.style.left = (e.clientX + 12) + 'px';
+        ghost.style.top = (e.clientY + 12) + 'px';
+        document.body.appendChild(ghost);
+        blockDrag = { fromNoteId: n.id, idx, ghost, targetNoteId: null };
+        nativeBridge.setDragging(true);
+      });
+      ctrls.appendChild(dragHandle);
+
+      if (idx > 0) {
+        const up = document.createElement('button');
+        up.className = 'blk-btn';
+        up.title = 'Đưa lên trên';
+        up.textContent = '▲';
+        up.addEventListener('click', (e) => moveBlock(n.id, idx, -1, e));
+        ctrls.appendChild(up);
+      }
+
+      if (idx < n.blocks.length - 1) {
+        const down = document.createElement('button');
+        down.className = 'blk-btn';
+        down.title = 'Đưa xuống dưới';
+        down.textContent = '▼';
+        down.addEventListener('click', (e) => moveBlock(n.id, idx, 1, e));
+        ctrls.appendChild(down);
+      }
+
+      const curLvl = (n.blocks[idx] && n.blocks[idx].level) || 0;
+      if (curLvl > 0) {
+        const outdentBtn = document.createElement('button');
+        outdentBtn.className = 'blk-btn';
+        outdentBtn.title = 'Giảm cấp (Shift+Tab)';
+        outdentBtn.textContent = '◀';
+        outdentBtn.addEventListener('click', (e) => indentBlock(n.id, idx, -1, e));
+        ctrls.appendChild(outdentBtn);
+      }
+      if (curLvl < 3) {
+        const indentBtn = document.createElement('button');
+        indentBtn.className = 'blk-btn';
+        indentBtn.title = 'Thụt cấp con (Tab)';
+        indentBtn.textContent = '▶';
+        indentBtn.addEventListener('click', (e) => indentBlock(n.id, idx, 1, e));
+        ctrls.appendChild(indentBtn);
+      }
+
+      const del = document.createElement('button');
+      del.className = 'blk-btn del';
+      del.title = 'Xóa mục này';
+      del.textContent = '✕';
+      del.addEventListener('click', (e) => removeBlock(n.id, idx, e));
+      ctrls.appendChild(del);
+
+      wrap.append(ctrls, innerEl);
+      return wrap;
+    }
+
+    function buildBlocksContent(n, card, paperOutline) {
+      const body = document.createElement('div');
+      body.className = 'note-body';
+      const scroll = document.createElement('div');
+      scroll.className = 'note-scroll';
+
+      n.blocks.forEach((blk, idx) => {
+        if (isHiddenByCollapse(n.blocks, idx)) return;
+        if (blk.kind === 'text') {
+          const textarea = document.createElement('textarea');
+          textarea.className = 'note-textarea handwriting';
+          textarea.placeholder = 'Viết ghi chú...';
+          textarea.spellcheck = false;
+          textarea.value = blk.text || '';
+          textarea.rows = 1;
+
+          const blockWrap = wrapBlockWithControls(n, idx, textarea);
+          const toolEl = document.createElement('div');
+          toolEl.className = 'paper-tool';
+          blockWrap.appendChild(toolEl);
+
+          let syncTimer = null;
+          let eraserResetTimer = null;
+
+          function positionTool(mode) {
+            const mirror = document.createElement('div');
+            const cs = getComputedStyle(textarea);
+            mirror.style.position = 'absolute';
+            mirror.style.visibility = 'hidden';
+            mirror.style.pointerEvents = 'none';
+            mirror.style.left = textarea.offsetLeft + 'px';
+            mirror.style.top = textarea.offsetTop + 'px';
+            mirror.style.width = textarea.clientWidth + 'px';
+            mirror.style.boxSizing = cs.boxSizing;
+            mirror.style.padding = cs.padding;
+            mirror.style.fontFamily = cs.fontFamily;
+            mirror.style.fontSize = cs.fontSize;
+            mirror.style.fontWeight = cs.fontWeight;
+            mirror.style.fontStyle = cs.fontStyle;
+            mirror.style.letterSpacing = cs.letterSpacing;
+            mirror.style.wordSpacing = cs.wordSpacing;
+            mirror.style.lineHeight = cs.lineHeight;
+            mirror.style.textAlign = cs.textAlign;
+            mirror.style.whiteSpace = 'pre-wrap';
+            mirror.style.wordWrap = 'break-word';
+
+            const pos = textarea.selectionStart ?? textarea.value.length;
+            const beforeText = textarea.value.slice(0, pos);
+            const afterText = textarea.value.slice(pos);
+            mirror.appendChild(document.createTextNode(beforeText));
+            const marker = document.createElement('span');
+            marker.textContent = '\u200b';
+            mirror.appendChild(marker);
+            if (afterText) {
+              mirror.appendChild(document.createTextNode(afterText));
+            }
+            blockWrap.appendChild(mirror);
+
+            const x = textarea.offsetLeft + marker.offsetLeft - textarea.scrollLeft;
+            const y = textarea.offsetTop + marker.offsetTop - textarea.scrollTop + (parseFloat(cs.lineHeight) || 20) * 0.72;
+            blockWrap.removeChild(mirror);
+
+            toolEl.style.left = `${x}px`;
+            toolEl.style.top = `${y}px`;
+            toolEl.innerHTML = mode === 'eraser' ? ERASER_SVG : PEN_SVG;
+            toolEl.className = `paper-tool ${mode === 'eraser' ? 'mode-eraser' : 'mode-pen'}`;
+          }
+
+          textarea.addEventListener('focus', () => {
+            isEditingId = n.id;
+            selectedId = n.id;
+            activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: textarea.selectionStart };
+            document.querySelectorAll('.note-card').forEach((el) => el.classList.remove('selected'));
+            card.classList.add('selected');
+            requestAnimationFrame(() => positionTool('pen'));
+          });
+
+          textarea.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              indentBlock(n.id, idx, e.shiftKey ? -1 : 1, e);
+              return;
+            }
+            activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: textarea.selectionStart };
+            const isDel = e.key === 'Backspace' || e.key === 'Delete';
+            requestAnimationFrame(() => positionTool(isDel ? 'eraser' : 'pen'));
+            if (isDel) {
+              clearTimeout(eraserResetTimer);
+              eraserResetTimer = setTimeout(() => {
+                if (document.activeElement === textarea) positionTool('pen');
+              }, 550);
+            }
+          });
+
+          textarea.addEventListener('click', () => {
+            activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: textarea.selectionStart };
+            requestAnimationFrame(() => positionTool('pen'));
+          });
+
+          textarea.addEventListener('keyup', (e) => {
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+              activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: textarea.selectionStart };
+              positionTool('pen');
+            }
+          });
+
+          textarea.addEventListener('input', (e) => {
+            blk.text = textarea.value;
+            activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: textarea.selectionStart };
+            autoResizeTextarea(textarea);
+            const isDel = e.inputType && e.inputType.startsWith('delete');
+            positionTool(isDel ? 'eraser' : 'pen');
+            if (isDel) {
+              clearTimeout(eraserResetTimer);
+              eraserResetTimer = setTimeout(() => {
+                if (document.activeElement === textarea) positionTool('pen');
+              }, 550);
+            }
+            clearTimeout(syncTimer);
+            syncTimer = setTimeout(() => send({ type: 'update', note: { id: n.id, blocks: n.blocks } }), 180);
+          });
+
+          textarea.addEventListener('blur', () => {
+            isEditingId = null;
+            toolEl.className = 'paper-tool';
+            send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+          });
+
+          scroll.appendChild(blockWrap);
+          requestAnimationFrame(() => autoResizeTextarea(textarea));
+        } else if (blk.kind === 'todo') {
+          const list = document.createElement('div');
+          list.className = 'todo-list';
+
+          (blk.todos || []).forEach((item, tIdx) => {
+            if (isHiddenByCollapse(blk.todos, tIdx)) return;
+            const tSubtree = getSubtreeCount(blk.todos, tIdx);
+            const tHasChildren = tSubtree > 1;
+            const row = document.createElement('div');
+            row.className = `todo-row lvl-${item.level || 0}`;
+            row.dataset.todoIdx = String(tIdx);
+            row.dataset.todoId = item.id || '';
+            row.dataset.blockId = blk.id;
+
+            const rowActs = document.createElement('div');
+            rowActs.className = 'todo-row-actions';
+            const tDrag = document.createElement('span');
+            tDrag.className = 'todo-drag-handle';
+            tDrag.title = 'Kéo để đổi vị trí trong danh sách';
+            tDrag.textContent = '⋮⋮';
+            tDrag.addEventListener('pointerdown', (e) => {
+              if (e.pointerType === 'mouse' && e.button !== 0) return;
+              e.stopPropagation();
+              e.preventDefault();
+              const ghost = document.createElement('div');
+              ghost.className = 'drag-ghost';
+              ghost.textContent = '☑️ ' + (item.text || 'Việc cần làm');
+              ghost.style.left = (e.clientX + 12) + 'px';
+              ghost.style.top = (e.clientY + 12) + 'px';
+              document.body.appendChild(ghost);
+              todoDrag = { noteId: n.id, blockIdx: idx, blockId: blk.id, fromIdx: tIdx, targetIdx: tIdx, placeAfter: false, ghost };
+              nativeBridge.setDragging(true);
+            });
+            rowActs.appendChild(tDrag);
+            if (tIdx > 0) {
+              const tUp = document.createElement('button');
+              tUp.className = 'blk-btn'; tUp.title = 'Đưa lên'; tUp.textContent = '▲';
+              tUp.addEventListener('click', (e) => moveTodoItem(n.id, idx, tIdx, -1, e));
+              rowActs.appendChild(tUp);
+            }
+            if (tIdx < (blk.todos || []).length - 1) {
+              const tDown = document.createElement('button');
+              tDown.className = 'blk-btn'; tDown.title = 'Đưa xuống'; tDown.textContent = '▼';
+              tDown.addEventListener('click', (e) => moveTodoItem(n.id, idx, tIdx, 1, e));
+              rowActs.appendChild(tDown);
+            }
+            if ((item.level || 0) > 0) {
+              const tOut = document.createElement('button');
+              tOut.className = 'blk-btn'; tOut.title = 'Giảm cấp (Shift+Tab)'; tOut.textContent = '◀';
+              tOut.addEventListener('click', (e) => indentTodoItem(n.id, idx, tIdx, -1, e));
+              rowActs.appendChild(tOut);
+            }
+            if ((item.level || 0) < 3) {
+              const tIn = document.createElement('button');
+              tIn.className = 'blk-btn'; tIn.title = 'Thụt cấp con (Tab)'; tIn.textContent = '▶';
+              tIn.addEventListener('click', (e) => indentTodoItem(n.id, idx, tIdx, 1, e));
+              rowActs.appendChild(tIn);
+            }
+            row.appendChild(rowActs);
+
+            if (tHasChildren) {
+              const tColBtn = document.createElement('button');
+              tColBtn.type = 'button';
+              tColBtn.className = `collapse-btn ${item.collapsed ? 'is-collapsed' : ''}`;
+              tColBtn.title = item.collapsed ? `Mở rộng (${tSubtree - 1} việc con)` : 'Thu gọn việc con';
+              tColBtn.innerHTML = item.collapsed ? `▸<span class="collapse-badge">+${tSubtree - 1}</span>` : '▾';
+              tColBtn.addEventListener('click', (e) => toggleCollapseTodo(n.id, idx, tIdx, e));
+              row.appendChild(tColBtn);
+            }
+
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'todo-check';
+            chk.checked = Boolean(item.done);
+            chk.addEventListener('pointerdown', (e) => e.stopPropagation());
+            chk.addEventListener('click', (e) => e.stopPropagation());
+
+            const inp = document.createElement('textarea');
+            inp.rows = 1;
+            inp.spellcheck = false;
+            inp.className = `todo-input handwriting ${item.done ? 'done' : ''}`;
+            inp.value = item.text || '';
+            inp.placeholder = 'Việc cần làm...';
+
+            chk.addEventListener('change', (e) => {
+              e.stopPropagation();
+              item.done = chk.checked;
+              inp.classList.toggle('done', item.done);
+              dueBtn.classList.toggle('done', item.done);
+              dueBtn.classList.toggle('overdue', isOverdue(item.due, item.done));
+              send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+            });
+
+            const dueWrap = document.createElement('span');
+            dueWrap.className = 'todo-due-wrap';
+            const dueBtn = document.createElement('button');
+            dueBtn.type = 'button';
+            dueBtn.className = `todo-due-pill ${!item.due ? 'empty' : ''} ${item.done ? 'done' : ''} ${isOverdue(item.due, item.done) ? 'overdue' : ''}`;
+            dueBtn.textContent = formatDueLabel(item.due);
+            dueBtn.title = 'Chọn ngày & giờ hoàn thành';
+            dueBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+            dueBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              window.openPaperPicker(item.due, (newDue) => {
+                item.due = newDue;
+                send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+                render();
+              });
+            });
+            dueWrap.appendChild(dueBtn);
+
+            let tSync = null;
+            inp.addEventListener('focus', () => {
+              isEditingId = n.id;
+              selectedId = n.id;
+              activeBlockPos = { noteId: n.id, blockIdx: idx, caretPos: null };
+              document.querySelectorAll('.note-card').forEach((el) => el.classList.remove('selected'));
+              card.classList.add('selected');
+            });
+            inp.addEventListener('input', () => {
+              item.text = inp.value;
+              autoResizeTodo(inp);
+              clearTimeout(tSync);
+              tSync = setTimeout(() => send({ type: 'update', note: { id: n.id, blocks: n.blocks } }), 180);
+            });
+            inp.addEventListener('keydown', (e) => {
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                indentTodoItem(n.id, idx, tIdx, e.shiftKey ? -1 : 1, e);
+                return;
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                inp.blur();
+              }
+            });
+            inp.addEventListener('blur', () => {
+              isEditingId = null;
+              send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+            });
+
+            const del = document.createElement('button');
+            del.className = 'todo-del';
+            del.textContent = '✕';
+            del.addEventListener('pointerdown', (e) => e.stopPropagation());
+            del.addEventListener('click', (e) => {
+              e.stopPropagation();
+              blk.todos = blk.todos.filter((t) => t.id !== item.id);
+              send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+              render();
+            });
+
+            row.append(chk, inp, dueWrap, del);
+            list.appendChild(row);
+            if (pendingFocusBlockId && pendingFocusBlockId === item.id) {
+              pendingFocusBlockId = null;
+              requestAnimationFrame(() => {
+                row.scrollIntoView({ block: 'nearest' });
+                inp.focus();
+              });
+            }
+            requestAnimationFrame(() => autoResizeTodo(inp));
+          });
+
+          const addBtn = document.createElement('button');
+          addBtn.className = 'todo-add-btn';
+          addBtn.textContent = '+ Thêm việc';
+          addBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            blk.todos.push({ id: 't-' + Date.now(), text: '', done: false });
+            send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+            render();
+          });
+          list.appendChild(addBtn);
+
+          scroll.appendChild(wrapBlockWithControls(n, idx, list));
+        } else if (blk.kind === 'images') {
+          const grid = document.createElement('div');
+          grid.className = `images-grid ${(blk.images || []).length === 1 ? 'single' : ''}`;
+
+          (blk.images || []).forEach((src, imgIdx) => {
+            const tile = document.createElement('div');
+            tile.className = 'photo-tile';
+            const img = document.createElement('img');
+            img.src = src;
+            const del = document.createElement('button');
+            del.className = 'photo-del';
+            del.textContent = '✕';
+            del.title = 'Xóa ảnh này';
+            del.addEventListener('click', (e) => {
+              e.stopPropagation();
+              blk.images.splice(imgIdx, 1);
+              if (blk.images.length === 0) n.blocks.splice(idx, 1);
+              send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+              render();
+            });
+            tile.append(img, del);
+            grid.appendChild(tile);
+          });
+
+          scroll.appendChild(wrapBlockWithControls(n, idx, grid));
+        }
+      });
+
+      body.appendChild(scroll);
+      paperOutline.appendChild(body);
+
+      if (n.drawing || drawingNoteId === n.id) {
+        const canvas = document.createElement('canvas');
+        canvas.className = 'draw-layer';
+        canvas.width = 230;
+        canvas.height = 190;
+        const ctx = canvas.getContext('2d');
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.6;
+
+        if (n.drawing) {
+          const img = new Image();
+          img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          img.src = n.drawing;
+        }
+
+        let drawingNow = false;
+        function getPos(e) {
+          const r = canvas.getBoundingClientRect();
+          return {
+            x: ((e.clientX - r.left) / r.width) * canvas.width,
+            y: ((e.clientY - r.top) / r.height) * canvas.height
+          };
+        }
+
+        canvas.style.touchAction = 'none';
+        let activePenPointerId = null;
+        let lastDrawPos = null;
+        let activeDrawPointerId = null;
+
+        canvas.addEventListener('pointerdown', (e) => {
+          if (drawingNoteId !== n.id) return;
+          if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 5) return;
+          // Palm rejection: ignore finger touch while stylus pen is active
+          if (e.pointerType === 'touch' && activePenPointerId !== null) return;
+          e.stopPropagation();
+          e.preventDefault();
+          if (e.pointerType === 'pen') activePenPointerId = e.pointerId;
+          activeDrawPointerId = e.pointerId;
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+          drawingNow = true;
+          const p = getPos(e);
+          lastDrawPos = p;
+          const isPenEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+          if (activeInkColor === 'ERASE' || isPenEraser) {
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.lineWidth = isPenEraser ? Math.max(eraserSize * 0.7, eraserSize * (e.pressure || 0.85)) : eraserSize;
+          } else {
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.lineWidth = (e.pointerType === 'pen' && e.pressure > 0)
+              ? Math.max(1.2, penSize * (0.45 + e.pressure * 0.9))
+              : penSize;
+            ctx.strokeStyle = activeInkColor;
+          }
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + 0.01, p.y + 0.01);
+          ctx.stroke();
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+          if (!drawingNow || e.pointerId !== activeDrawPointerId) return;
+          e.preventDefault();
+          const p = getPos(e);
+          const isPenEraser = e.pointerType === 'pen' && ((e.buttons & 32) !== 0);
+          if (activeInkColor === 'ERASE' || isPenEraser) {
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.lineWidth = isPenEraser ? Math.max(eraserSize * 0.7, eraserSize * (e.pressure || 0.85)) : eraserSize;
+          } else {
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.lineWidth = (e.pointerType === 'pen' && e.pressure > 0)
+              ? Math.max(1.2, penSize * (0.45 + e.pressure * 0.9))
+              : penSize;
+            ctx.strokeStyle = activeInkColor;
+          }
+          ctx.beginPath();
+          ctx.moveTo(lastDrawPos ? lastDrawPos.x : p.x, lastDrawPos ? lastDrawPos.y : p.y);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          lastDrawPos = p;
+        });
+
+        const finishStroke = (e) => {
+          if (e && e.pointerId === activePenPointerId) activePenPointerId = null;
+          if (!drawingNow || (e && e.pointerId !== activeDrawPointerId)) return;
+          drawingNow = false;
+          activeDrawPointerId = null;
+          lastDrawPos = null;
+          n.drawing = canvas.toDataURL('image/png');
+          send({ type: 'update', note: { id: n.id, drawing: n.drawing } });
+        };
+        canvas.addEventListener('pointerup', finishStroke);
+        canvas.addEventListener('pointercancel', finishStroke);
+
+        paperOutline.appendChild(canvas);
+
+        if (drawingNoteId === n.id) {
+          const tools = document.createElement('div');
+          tools.className = 'draw-tools';
+          tools.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+          const syncDrawCursor = () => {
+            canvas.style.cursor = activeInkColor === 'ERASE'
+              ? makeDrawCursor('eraser', '', eraserSize)
+              : makeDrawCursor('pen', activeInkColor, penSize);
+          };
+
+          const sizeWrap = document.createElement('div');
+          sizeWrap.className = 'draw-size-wrap';
+          const sizePreview = document.createElement('span');
+          sizePreview.className = 'draw-size-preview';
+          const sizePreviewDot = document.createElement('span');
+          sizePreviewDot.className = 'draw-size-preview-dot';
+          sizePreview.appendChild(sizePreviewDot);
+
+          const minusBtn = document.createElement('button');
+          minusBtn.type = 'button';
+          minusBtn.className = 'draw-step-btn';
+          minusBtn.textContent = '−';
+          minusBtn.title = 'Nhỏ hơn';
+          minusBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+          const plusBtn = document.createElement('button');
+          plusBtn.type = 'button';
+          plusBtn.className = 'draw-step-btn';
+          plusBtn.textContent = '+';
+          plusBtn.title = 'Lớn hơn';
+          plusBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+          const sizeSlider = document.createElement('input');
+          sizeSlider.type = 'range';
+          sizeSlider.className = 'draw-size-slider';
+          sizeSlider.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+          const syncSizeControl = () => {
+            const isErase = activeInkColor === 'ERASE';
+            sizeSlider.min = isErase ? '8' : '2';
+            sizeSlider.max = isErase ? '48' : '14';
+            sizeSlider.step = isErase ? '2' : '1';
+            sizeSlider.value = String(isErase ? eraserSize : penSize);
+            sizeSlider.title = isErase ? `Độ lớn cục tẩy (${eraserSize}px)` : `Độ dày nét mực (${penSize}px)`;
+            const dotPx = isErase
+              ? Math.max(6, Math.min(16, Math.round(eraserSize / 3)))
+              : Math.max(4, Math.min(14, Math.round(penSize)));
+            sizePreviewDot.style.width = `${dotPx}px`;
+            sizePreviewDot.style.height = `${dotPx}px`;
+            sizePreviewDot.style.background = isErase ? '#fda4af' : (activeInkColor || '#1e293b');
+            sizePreviewDot.style.border = isErase ? '1.5px solid #9f1239' : '1px solid rgba(15,23,42,0.25)';
+          };
+
+          const applyNewSize = (v) => {
+            if (activeInkColor === 'ERASE') {
+              eraserSize = Math.max(8, Math.min(48, v));
+            } else {
+              penSize = Math.max(2, Math.min(14, v));
+            }
+            syncSizeControl();
+            syncDrawCursor();
+          };
+
+          minusBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (activeInkColor === 'ERASE') applyNewSize(eraserSize - 6);
+            else applyNewSize(penSize - 2);
+          });
+          plusBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (activeInkColor === 'ERASE') applyNewSize(eraserSize + 6);
+            else applyNewSize(penSize + 2);
+          });
+
+          sizeSlider.addEventListener('input', (e) => {
+            e.stopPropagation();
+            applyNewSize(Number(sizeSlider.value));
+          });
+          sizeSlider.addEventListener('change', (e) => {
+            e.stopPropagation();
+            applyNewSize(Number(sizeSlider.value));
+          });
+          sizeWrap.append(minusBtn, sizeSlider, plusBtn, sizePreview);
+
+          const syncToolActive = () => {
+            tools.querySelectorAll('.ink-dot').forEach((d) => {
+              d.classList.toggle('active', activeInkColor === d.dataset.color);
+            });
+            eraseBtn.classList.toggle('active', activeInkColor === 'ERASE');
+            penBtn.classList.toggle('active', activeInkColor !== 'ERASE');
+            syncSizeControl();
+            syncDrawCursor();
+          };
+
+          const penBtn = document.createElement('button');
+          penBtn.type = 'button';
+          penBtn.className = `tb-btn pen-tool ${activeInkColor !== 'ERASE' ? 'active' : ''}`;
+          penBtn.title = 'Bút vẽ';
+          penBtn.textContent = '✏️';
+          penBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          penBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            activeInkColor = lastPenColor || '#1e293b';
+            syncToolActive();
+          });
+          tools.appendChild(penBtn);
+
+          ['#1e293b', '#2563eb', '#dc2626'].forEach((color) => {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.dataset.color = color;
+            dot.className = `ink-dot ${activeInkColor === color ? 'active' : ''}`;
+            dot.style.background = color;
+            dot.style.padding = '0';
+            dot.title = 'Chọn màu bút';
+            dot.addEventListener('pointerdown', (e) => e.stopPropagation());
+            dot.addEventListener('click', (e) => {
+              e.stopPropagation();
+              lastPenColor = color;
+              activeInkColor = color;
+              syncToolActive();
+            });
+            tools.appendChild(dot);
+          });
+
+          const eraseBtn = document.createElement('button');
+          eraseBtn.type = 'button';
+          eraseBtn.className = `tb-btn erase-tool ${activeInkColor === 'ERASE' ? 'active' : ''}`;
+          eraseBtn.title = 'Tẩy từng nét (bấm lại để về bút)';
+          eraseBtn.textContent = '🧽';
+          eraseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          eraseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            activeInkColor = activeInkColor === 'ERASE' ? (lastPenColor || '#1e293b') : 'ERASE';
+            syncToolActive();
+          });
+          tools.appendChild(eraseBtn);
+
+          tools.appendChild(sizeWrap);
+
+          const clr = document.createElement('button');
+          clr.type = 'button';
+          clr.className = 'tb-btn';
+          clr.title = 'Xóa hết nét vẽ';
+          clr.textContent = '🧹';
+          clr.addEventListener('pointerdown', (e) => e.stopPropagation());
+          clr.addEventListener('click', (e) => {
+            e.stopPropagation();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            n.drawing = '';
+            if (activeInkColor === 'ERASE') {
+              activeInkColor = lastPenColor || '#1e293b';
+              syncToolActive();
+            }
+            send({ type: 'update', note: { id: n.id, drawing: '' } });
+          });
+          tools.appendChild(clr);
+
+          const doneBtn = document.createElement('button');
+          doneBtn.type = 'button';
+          doneBtn.className = 'tb-btn';
+          doneBtn.title = 'Xong vẽ';
+          doneBtn.textContent = '✓';
+          doneBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          doneBtn.addEventListener('click', (e) => toggleDrawMode(n.id, e));
+          tools.appendChild(doneBtn);
+
+          syncToolActive();
+          paperOutline.appendChild(tools);
+        }
+      }
+    }
+
+    function render() {
+      const stage = document.getElementById('desktop-stage');
+      stage.innerHTML = '';
+
+      notes.filter((n) => n.visible !== false && (n.monitor || 0) === monIdx).forEach((n) => {
+        normalizeNote(n);
+        const isDrawOn = drawingNoteId === n.id;
+        const card = document.createElement('div');
+        card.className = `note-card ${selectedId === n.id ? 'selected' : ''} ${n.locked ? 'locked' : ''} ${isDrawOn ? 'drawing-active' : ''}`;
+        card.dataset.noteId = n.id;
+        card.style.left = `${n.x ?? 50}px`;
+        card.style.top = `${n.y ?? 50}px`;
+        card.style.width = `${n.size || 275}px`;
+        card.style.setProperty('--tilt', `${n.tilt ?? 0}deg`);
+        card.style.transform = `rotate(${n.tilt ?? 0}deg)`;
+
+        const paperObj = PAPER_COLORS[n.tint || 0] || PAPER_COLORS[0];
+        const pinObj = PIN_COLORS[n.pinColor || 0] || PIN_COLORS[0];
+        const tintCss = paperObj.filter === 'none' ? '' : paperObj.filter;
+        const pinCss = pinObj.filter === 'none' ? '' : pinObj.filter;
+        card.style.setProperty('--note-tint', tintCss || 'brightness(1.02)');
+        const filterStr = `drop-shadow(-4px 10px 12px rgba(0,0,0,0.34)) ${tintCss}`;
+
+        const paperSwatches = PAPER_COLORS.map((c, i) => `<button class="swatch ${(n.tint || 0) === i ? 'active' : ''}" style="background:${c.swatch}" title="${c.name}" onclick="setPaperColor('${n.id}', ${i}, event)"></button>`).join('');
+        const pinSwatches = PIN_COLORS.map((c, i) => `<button class="swatch ${(n.pinColor || 0) === i ? 'active' : ''}" style="background:${c.swatch}" title="${c.name}" onclick="setPinColor('${n.id}', ${i}, event)"></button>`).join('');
+
+        card.innerHTML = `
+          <div class="color-popover ${colorPickerNoteId === n.id ? 'open' : ''}" onclick="event.stopPropagation()">
+            <div class="palette-row"><span class="palette-label">Giấy</span>${paperSwatches}</div>
+            <div class="palette-row"><span class="palette-label">Kẹp</span>${pinSwatches}</div>
+          </div>
+          <div class="floating-toolbar">
+            <button class="tb-btn" title="Thêm khối chữ" onclick="addBlock('${n.id}', 'text', event)">📝</button>
+            <button class="tb-btn" title="Thêm To-Do" onclick="addBlock('${n.id}', 'todo', event)">☑️</button>
+            <button class="tb-btn" title="Thêm nhiều ảnh (hoặc Ctrl+V)" onclick="pickImagesForNote('${n.id}', event)">🖼️</button>
+            <button class="tb-btn ${isDrawOn ? 'active' : ''}" title="Vẽ tay lên giấy" onclick="toggleDrawMode('${n.id}', event)">✏️</button>
+            <span class="tb-sep"></span>
+            <button class="tb-btn" title="Khóa vị trí" onclick="toggleLock('${n.id}', event)">${n.locked ? '🔒' : '🔓'}</button>
+            <button class="tb-btn ${colorPickerNoteId === n.id ? 'active' : ''}" title="Chọn màu giấy &amp; kẹp" onclick="toggleColorPicker('${n.id}', event)">🎨</button>
+            <button class="tb-btn" title="Tạo note mới" onclick="event.stopPropagation(); createNote()">➕</button>
+            <button class="tb-btn" title="Mở Kho Note &amp; Khởi động cùng Windows" onclick="openVault(event)">📂</button>
+            <button class="tb-btn" title="Ẩn khỏi Desktop (giữ trong Kho Note)" onclick="hideFromDesktop('${n.id}', event)">➖</button>
+            <button class="tb-btn danger" title="Xóa vĩnh viễn" onclick="deleteNote('${n.id}', event)">🗑️</button>
+          </div>
+          <div class="paper-outline">
+            <img src="/assets/sticky_note.png?v=clip3" class="note-img" style="filter:${filterStr};" alt="Sticky Note" />
+            <img src="/assets/pushpin.png?v=clip3" class="pin-overlay" style="filter:${pinCss || 'none'};" alt="" />
+            <div class="note-date">${formatCreatedDate(n.createdAt || n.updatedAt)}</div>
+          </div>
+          <div class="resize-handle resize-t" data-dir="t"></div>
+          <div class="resize-handle resize-r" data-dir="r"></div>
+          <div class="resize-handle resize-l" data-dir="l"></div>
+          <div class="resize-handle resize-b" data-dir="b"></div>
+          <div class="resize-handle resize-tl" data-dir="tl"></div>
+          <div class="resize-handle resize-tr" data-dir="tr"></div>
+          <div class="resize-handle resize-br" data-dir="br"></div>
+          <div class="resize-handle resize-bl" data-dir="bl"></div>
+        `;
+
+        card.querySelectorAll('.resize-handle').forEach((handle) => {
+          handle.addEventListener('pointerdown', (e) => {
+            if (n.locked) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.stopPropagation();
+            e.preventDefault();
+            try { handle.setPointerCapture(e.pointerId); } catch {}
+            selectedId = n.id;
+            resizeState = {
+              id: n.id,
+              el: card,
+              dir: handle.dataset.dir,
+              startX: e.clientX,
+              startY: e.clientY,
+              origSize: n.size || 275,
+              origX: n.x ?? 50,
+              origY: n.y ?? 50
+            };
+            nativeBridge.setDragging(true);
+          });
+        });
+
+        buildBlocksContent(n, card, card.querySelector('.paper-outline'));
+
+        const dateEl = card.querySelector('.note-date');
+        dateEl.title = 'Bấm để sửa ngày ghi chú';
+        dateEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+        dateEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const curTs = n.createdAt || n.updatedAt || Date.now();
+          const d = new Date(curTs);
+          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          window.openPaperPicker(iso, (picked) => {
+            if (!picked) return;
+            const nd = new Date(picked);
+            if (!isNaN(nd.getTime())) {
+              n.createdAt = nd.getTime();
+              send({ type: 'update', note: { id: n.id, createdAt: n.createdAt } });
+              render();
+            }
+          });
+        });
+
+        card.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          if (e.target.closest('.floating-toolbar, .color-popover, .block-controls, .todo-row-actions, .collapse-btn, .draw-tools, .todo-check, .todo-due-pill, .todo-due-wrap, .note-date, .todo-del, .todo-add-btn, .photo-del, .resize-handle')) return;
+          if (drawingNoteId === n.id && e.target.closest('.draw-layer')) return;
+
+          const prevSelected = selectedId;
+          selectedId = n.id;
+          if (prevSelected !== selectedId) {
+            document.querySelectorAll('.note-card').forEach((el) => el.classList.remove('selected'));
+            card.classList.add('selected');
+          }
+
+          if (e.target.closest('textarea, input, button') || n.locked) return;
+
+          try { card.setPointerCapture(e.pointerId); } catch {}
+          const curLeft = parseFloat(card.style.left);
+          const curTop = parseFloat(card.style.top);
+          const baseOrigX = Number.isFinite(curLeft) ? curLeft : (n.x ?? 50);
+          const baseOrigY = Number.isFinite(curTop) ? curTop : (n.y ?? 50);
+          dragState = {
+            id: n.id,
+            el: card,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: baseOrigX,
+            origY: baseOrigY,
+            grabOffsetX: e.clientX - baseOrigX,
+            grabOffsetY: e.clientY - baseOrigY,
+            lastRemoteSync: 0
+          };
+          nativeBridge.setDragging(true);
+        });
+
+        stage.appendChild(card);
+      });
+      requestAnimationFrame(() => nativeBridge.syncHitRects());
+    }
+
+    document.addEventListener('pointermove', (e) => {
+      if (resizeState) {
+        const dx = e.clientX - resizeState.startX;
+        const dy = e.clientY - resizeState.startY;
+        let delta = 0;
+        if (resizeState.dir === 'r') delta = dx;
+        else if (resizeState.dir === 'l') delta = -dx;
+        else if (resizeState.dir === 'b') delta = dy;
+        else if (resizeState.dir === 't') delta = -dy;
+        else if (resizeState.dir === 'br') delta = Math.max(dx, dy);
+        else if (resizeState.dir === 'bl') delta = Math.max(-dx, dy);
+        else if (resizeState.dir === 'tr') delta = Math.max(dx, -dy);
+        else if (resizeState.dir === 'tl') delta = Math.max(-dx, -dy);
+
+        const newSize = Math.max(180, Math.min(520, Math.round(resizeState.origSize + delta)));
+        resizeState.el.style.width = `${newSize}px`;
+        const n = notes.find((x) => x.id === resizeState.id);
+        if (n) {
+          const shift = resizeState.origSize - newSize;
+          if (resizeState.dir === 'l' || resizeState.dir === 'bl' || resizeState.dir === 'tl') {
+            const nx = Math.max(0, resizeState.origX + shift);
+            resizeState.el.style.left = `${nx}px`;
+            n.x = nx;
+          }
+          if (resizeState.dir === 't' || resizeState.dir === 'tl' || resizeState.dir === 'tr') {
+            const ny = Math.max(0, resizeState.origY + shift);
+            resizeState.el.style.top = `${ny}px`;
+            n.y = ny;
+          }
+          n.size = newSize;
+        }
+        return;
+      }
+      if (todoDrag) {
+        todoDrag.ghost.style.left = (e.clientX + 12) + 'px';
+        todoDrag.ghost.style.top = (e.clientY + 12) + 'px';
+        document.querySelectorAll('.todo-row').forEach((r) => r.classList.remove('todo-drop-above', 'todo-drop-below'));
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const targetRow = el ? el.closest(`.todo-row[data-block-id="${todoDrag.blockId}"]`) : null;
+        if (targetRow) {
+          const rect = targetRow.getBoundingClientRect();
+          const placeAfter = e.clientY > rect.top + rect.height / 2;
+          todoDrag.targetIdx = Number(targetRow.dataset.todoIdx);
+          todoDrag.placeAfter = placeAfter;
+          targetRow.classList.add(placeAfter ? 'todo-drop-below' : 'todo-drop-above');
+        }
+        return;
+      }
+      if (blockDrag) {
+        blockDrag.ghost.style.left = (e.clientX + 12) + 'px';
+        blockDrag.ghost.style.top = (e.clientY + 12) + 'px';
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const targetCard = el ? el.closest('.note-card') : null;
+        const targetId = targetCard ? targetCard.dataset.noteId : null;
+        blockDrag.targetNoteId = targetId && targetId !== blockDrag.fromNoteId ? targetId : null;
+        document.querySelectorAll('.note-card').forEach((c) => {
+          c.classList.toggle('drop-target', c.dataset.noteId === blockDrag.targetNoteId);
+        });
+        return;
+      }
+      if (!dragState) return;
+      const monitors = (window.__MONITORS__ && window.__MONITORS__.length)
+        ? window.__MONITORS__
+        : [{ idx: monIdx, px: 0, py: 0, pw: window.innerWidth * (window.devicePixelRatio || 1), ph: window.innerHeight * (window.devicePixelRatio || 1), sf: window.devicePixelRatio || 1 }];
+      const curMon = monitors.find((m) => m.idx === monIdx) || monitors[0];
+      const curW = curMon.pw / curMon.sf;
+      const curH = curMon.ph / curMon.sf;
+      if (e.clientX >= 0 && e.clientX <= curW && e.clientY >= 0 && e.clientY <= curH) {
+        moveDraggedNoteToPhys(curMon.px + e.clientX * curMon.sf, curMon.py + e.clientY * curMon.sf);
+      }
+    });
+
+    function moveDraggedNoteToPhys(physX, physY) {
+      if (!dragState) return;
+      const n = notes.find((x) => x.id === dragState.id);
+      if (!n) return;
+      const monitors = (window.__MONITORS__ && window.__MONITORS__.length)
+        ? window.__MONITORS__
+        : [{ idx: monIdx, px: 0, py: 0, pw: window.innerWidth * (window.devicePixelRatio || 1), ph: window.innerHeight * (window.devicePixelRatio || 1), sf: window.devicePixelRatio || 1 }];
+      const curMon = monitors.find((m) => m.idx === monIdx) || monitors[0];
+
+      let targetMon = curMon;
+      let bestDist = Infinity;
+      for (const m of monitors) {
+        const cx = Math.max(m.px, Math.min(m.px + m.pw, physX));
+        const cy = Math.max(m.py, Math.min(m.py + m.ph, physY));
+        const dist = (physX - cx) * (physX - cx) + (physY - cy) * (physY - cy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          targetMon = m;
+        }
+      }
+
+      const targetW = targetMon.pw / targetMon.sf;
+      const targetH = targetMon.ph / targetMon.sf;
+      const localClientX = (physX - targetMon.px) / targetMon.sf;
+      const localClientY = (physY - targetMon.py) / targetMon.sf;
+      const prevMon = n.monitor || 0;
+
+      if (targetMon.idx === monIdx) {
+        const nx = Math.max(-160, Math.min(targetW - 40, Math.round(localClientX - dragState.grabOffsetX)));
+        const ny = Math.max(20, Math.min(targetH - 80, Math.round(localClientY - dragState.grabOffsetY)));
+        dragState.el.style.opacity = '1';
+        dragState.el.style.left = `${nx}px`;
+        dragState.el.style.top = `${ny}px`;
+        n.monitor = monIdx;
+        n.x = nx;
+        n.y = ny;
+        if (prevMon !== monIdx) {
+          send({ type: 'update', note: { id: n.id, monitor: monIdx, x: nx, y: ny } });
+        }
+      } else {
+        const nx = Math.max(-80, Math.min(targetW - 80, Math.round(localClientX - dragState.grabOffsetX)));
+        const ny = Math.max(20, Math.min(targetH - 80, Math.round(localClientY - dragState.grabOffsetY)));
+        dragState.el.style.opacity = '0';
+        n.monitor = targetMon.idx;
+        n.x = nx;
+        n.y = ny;
+        const now = Date.now();
+        if (prevMon !== targetMon.idx || now - dragState.lastRemoteSync >= 16) {
+          dragState.lastRemoteSync = now;
+          send({ type: 'update', note: { id: n.id, monitor: targetMon.idx, x: nx, y: ny } });
+        }
+      }
+    }
+    window.__onNativeDragMove = moveDraggedNoteToPhys;
+
+    const finishPointerOps = () => {
+      if (resizeState) {
+        nativeBridge.setDragging(false);
+        const n = notes.find((x) => x.id === resizeState.id);
+        if (n) {
+          send({ type: 'update', note: { id: n.id, size: n.size, x: n.x, y: n.y } });
+        }
+        resizeState = null;
+        nativeBridge.syncHitRects();
+        return;
+      }
+      if (todoDrag) {
+        nativeBridge.setDragging(false);
+        todoDrag.ghost.remove();
+        document.querySelectorAll('.todo-row').forEach((r) => r.classList.remove('todo-drop-above', 'todo-drop-below'));
+        const n = notes.find((x) => x.id === todoDrag.noteId);
+        const blk = n && n.blocks[todoDrag.blockIdx];
+        if (blk && blk.todos && todoDrag.targetIdx !== null) {
+          const count = getSubtreeCount(blk.todos, todoDrag.fromIdx);
+          if (todoDrag.targetIdx >= todoDrag.fromIdx && todoDrag.targetIdx < todoDrag.fromIdx + count) {
+            todoDrag = null;
+            nativeBridge.syncHitRects();
+            return;
+          }
+          let insertAt = todoDrag.targetIdx + (todoDrag.placeAfter ? getSubtreeCount(blk.todos, todoDrag.targetIdx) : 0);
+          if (todoDrag.fromIdx < insertAt) insertAt -= count;
+          if (insertAt !== todoDrag.fromIdx && insertAt >= 0 && insertAt <= blk.todos.length - count) {
+            const group = blk.todos.splice(todoDrag.fromIdx, count);
+            blk.todos.splice(insertAt, 0, ...group);
+            send({ type: 'update', note: { id: n.id, blocks: n.blocks } });
+            render();
+          }
+        }
+        todoDrag = null;
+        nativeBridge.syncHitRects();
+        return;
+      }
+      if (blockDrag) {
+        nativeBridge.setDragging(false);
+        blockDrag.ghost.remove();
+        document.querySelectorAll('.note-card').forEach((c) => c.classList.remove('drop-target'));
+        if (blockDrag.targetNoteId) {
+          const src = notes.find((x) => x.id === blockDrag.fromNoteId);
+          const dst = notes.find((x) => x.id === blockDrag.targetNoteId);
+          if (src && dst && src.blocks[blockDrag.idx]) {
+            const count = getSubtreeCount(src.blocks, blockDrag.idx);
+            const group = src.blocks.splice(blockDrag.idx, count);
+            dst.blocks.push(...group);
+            if (src.blocks.length === 0) {
+              src.blocks.push({ id: 'b-' + Date.now(), kind: 'text', text: '', todos: [], images: [] });
+            }
+            send({ type: 'update', note: { id: src.id, blocks: src.blocks } });
+            send({ type: 'update', note: { id: dst.id, blocks: dst.blocks } });
+            selectedId = dst.id;
+            render();
+          }
+        }
+        blockDrag = null;
+        nativeBridge.syncHitRects();
+        return;
+      }
+      if (!dragState) return;
+      try { dragState.el.releasePointerCapture(dragState.pointerId); } catch {}
+      nativeBridge.setDragging(false);
+      dragState.el.style.opacity = '1';
+      const n = notes.find((x) => x.id === dragState.id);
+      if (n) {
+        const monitors = (window.__MONITORS__ && window.__MONITORS__.length)
+          ? window.__MONITORS__
+          : [{ idx: monIdx, pw: window.innerWidth * (window.devicePixelRatio || 1), ph: window.innerHeight * (window.devicePixelRatio || 1), sf: window.devicePixelRatio || 1 }];
+        const tMon = monitors.find((m) => m.idx === (n.monitor || 0)) || monitors[0];
+        const maxW = (tMon.pw / tMon.sf) - 120;
+        const maxH = (tMon.ph / tMon.sf) - 100;
+        n.x = Math.max(0, Math.min(maxW, n.x ?? 50));
+        n.y = Math.max(24, Math.min(maxH, n.y ?? 50));
+        if ((n.monitor || 0) === monIdx) {
+          dragState.el.style.left = `${n.x}px`;
+          dragState.el.style.top = `${n.y}px`;
+        } else if (selectedId === n.id) {
+          selectedId = null;
+        }
+        send({ type: 'update', note: { id: n.id, monitor: n.monitor || 0, x: n.x, y: n.y } });
+        const movedAway = (n.monitor || 0) !== monIdx;
+        dragState = null;
+        if (movedAway) {
+          render();
+          return;
+        }
+      } else {
+        dragState = null;
+      }
+      nativeBridge.syncHitRects();
+    };
+    document.addEventListener('pointerup', finishPointerOps);
+    document.addEventListener('pointercancel', finishPointerOps);
+
+    window.clearSelection = () => {
+      selectedId = null;
+      colorPickerNoteId = null;
+      drawingNoteId = null;
+      isEditingId = null;
+      activeBlockPos = { noteId: null, blockIdx: -1, caretPos: null };
+      document.querySelectorAll('.note-card').forEach((el) => el.classList.remove('selected', 'drawing-active'));
+      document.querySelectorAll('.color-popover').forEach((el) => el.classList.remove('open'));
+      if (document.activeElement && (document.activeElement.classList.contains('note-textarea') || document.activeElement.classList.contains('todo-input'))) {
+        document.activeElement.blur();
+      }
+      nativeBridge.syncHitRects();
+    };
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('input, select, textarea')) return;
+      if (e.target.closest('.floating-toolbar button, .block-controls button, .todo-row-actions button, .collapse-btn, .color-popover, .draw-tools button, .todo-add-btn, .todo-due-pill, .todo-del, .photo-del')) {
+        e.preventDefault();
+      }
+    }, true);
+
+    window.addEventListener('focus', () => {
+      setTimeout(() => { isPickingFile = false; }, 250);
+    });
+
+    window.addEventListener('blur', () => {
+      if (!isPickingFile) window.clearSelection();
+    });
+
+    document.getElementById('desktop-stage').addEventListener('pointerdown', (e) => {
+      if (e.target === e.currentTarget) {
+        window.clearSelection();
+      }
+    });
+
+    window.__prepareJumpToTask = (noteId, blockId, todoId) => {
+      const n = notes.find((x) => x.id === noteId);
+      if (!n) return;
+      if ((n.monitor || 0) !== monIdx) return;
+
+      let changed = false;
+      if (n.visible === false) {
+        n.visible = true;
+        changed = true;
+      }
+
+      const bIdx = (n.blocks || []).findIndex((b) => b.id === blockId);
+      if (bIdx >= 0) {
+        let minLvl = n.blocks[bIdx].level || 0;
+        for (let i = bIdx - 1; i >= 0 && minLvl > 0; i--) {
+          const lvl = n.blocks[i].level || 0;
+          if (lvl < minLvl) {
+            if (n.blocks[i].collapsed) {
+              n.blocks[i].collapsed = false;
+              changed = true;
+            }
+            minLvl = lvl;
+          }
+        }
+        const blk = n.blocks[bIdx];
+        if (blk && Array.isArray(blk.todos) && todoId) {
+          const tIdx = blk.todos.findIndex((t) => t.id === todoId);
+          if (tIdx >= 0) {
+            let tMin = blk.todos[tIdx].level || 0;
+            for (let j = tIdx - 1; j >= 0 && tMin > 0; j--) {
+              const tl = blk.todos[j].level || 0;
+              if (tl < tMin) {
+                if (blk.todos[j].collapsed) {
+                  blk.todos[j].collapsed = false;
+                  changed = true;
+                }
+                tMin = tl;
+              }
+            }
+          }
+        }
+      }
+
+      selectedId = n.id;
+      if (changed) {
+        send({ type: 'update', note: { id: n.id, visible: true, blocks: n.blocks } });
+      }
+      render();
+
+      if (window.ipc) {
+        window.ipc.postMessage(JSON.stringify({ cmd: 'raise-this-monitor' }));
+      }
+
+      requestAnimationFrame(() => {
+        const cardEl = document.querySelector(`.note-card[data-note-id="${noteId}"]`);
+        if (cardEl) {
+          cardEl.classList.remove('card-hop');
+          void cardEl.offsetWidth;
+          cardEl.classList.add('card-hop');
+          setTimeout(() => cardEl.classList.remove('card-hop'), 600);
+        }
+
+        let targetEl = todoId ? document.querySelector(`.todo-row[data-todo-id="${todoId}"]`) : null;
+        if (!targetEl && blockId) {
+          targetEl = document.querySelector(`.block-item[data-block-id="${blockId}"]`);
+        }
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          targetEl.classList.remove('task-spotlight');
+          void targetEl.offsetWidth;
+          targetEl.classList.add('task-spotlight');
+          const inp = targetEl.querySelector('.todo-input, .note-textarea');
+          if (inp) inp.focus();
+          setTimeout(() => targetEl.classList.remove('task-spotlight'), 2800);
+        }
+        nativeBridge.syncHitRects();
+      });
+    };
+
+    if (Array.isArray(window.__INITIAL_NOTES__) && window.__INITIAL_NOTES__.length > 0) {
+      notes = window.__INITIAL_NOTES__.map(normalizeNote);
+      render();
+    }
+    connectWs();
+  </script>
+</body>
+</html>

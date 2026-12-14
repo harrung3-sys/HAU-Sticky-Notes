@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>HAU Sticky Notes — Toast</title>
+  <style>
+    @font-face {
+      font-family: 'Patrick Hand';
+      src: url('/assets/PatrickHand.ttf') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    }
+
+    #toast-wrap {
+      position: fixed;
+      right: 12px;
+      bottom: 10px;
+      width: 326px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: stretch;
+      justify-content: flex-end;
+      pointer-events: none;
+    }
+
+    .paper-toast {
+      position: relative;
+      pointer-events: auto;
+      background: linear-gradient(155deg, #fffef9 0%, #f8f0dc 100%);
+      border: 1px solid rgba(180, 130, 60, 0.34);
+      border-radius: 14px;
+      padding: 11px 12px 10px 16px;
+      box-shadow:
+        -3px 10px 24px rgba(15, 23, 42, 0.24),
+        0 2px 6px rgba(15, 23, 42, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      cursor: pointer;
+      animation: toastSlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.22s ease;
+      overflow: visible;
+    }
+
+    .paper-toast:hover {
+      transform: translateY(-2px);
+      box-shadow:
+        -4px 14px 28px rgba(15, 23, 42, 0.3),
+        0 3px 8px rgba(15, 23, 42, 0.15),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    .paper-toast.closing {
+      opacity: 0;
+      transform: translateX(34px) scale(0.97);
+    }
+
+    @keyframes toastSlideIn {
+      from {
+        opacity: 0;
+        transform: translateX(42px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+      }
+    }
+
+    .toast-clip {
+      position: absolute;
+      top: -8px;
+      left: 12px;
+      width: 18px;
+      height: 34px;
+      pointer-events: none;
+      filter: drop-shadow(-1px 2px 2px rgba(15, 23, 42, 0.22));
+    }
+
+    .toast-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-left: 18px;
+      margin-bottom: 4px;
+    }
+
+    .toast-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #9a3412;
+      background: rgba(254, 240, 138, 0.88);
+      border: 1px solid rgba(180, 83, 9, 0.25);
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+
+    .toast-close {
+      border: none;
+      background: transparent;
+      color: #64748b;
+      font-size: 13px;
+      line-height: 1;
+      padding: 2px 5px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .toast-close:hover {
+      background: rgba(15, 23, 42, 0.08);
+      color: #0f172a;
+    }
+
+    .toast-task {
+      font-family: 'Patrick Hand', 'Segoe Print', cursive;
+      font-size: 17px;
+      line-height: 1.25;
+      color: #1e293b;
+      margin: 3px 0 4px 2px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .toast-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .toast-source {
+      font-size: 11px;
+      color: #64748b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 155px;
+    }
+
+    .toast-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .t-btn {
+      border: 1px solid rgba(148, 163, 184, 0.42);
+      background: rgba(255, 255, 255, 0.85);
+      color: #334155;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .t-btn:hover {
+      background: #fff;
+      border-color: #94a3b8;
+      color: #0f172a;
+    }
+
+    .t-btn.done-btn {
+      background: rgba(220, 252, 231, 0.9);
+      border-color: rgba(22, 163, 74, 0.35);
+      color: #166534;
+    }
+
+    .t-btn.done-btn:hover {
+      background: #bbf7d0;
+      border-color: #16a34a;
+    }
+
+    .toast-progress {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 2px;
+      height: 2px;
+      border-radius: 99px;
+      background: rgba(217, 119, 6, 0.28);
+      transform-origin: left center;
+      animation: toastLife 14s linear forwards;
+    }
+
+    .paper-toast:hover .toast-progress {
+      animation-play-state: paused;
+    }
+
+    @keyframes toastLife {
+      from { transform: scaleX(1); }
+      to { transform: scaleX(0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-wrap"></div>
+
+  <script src="/shared.js"></script>
+  <script>
+    const { normalizeNote, formatDueLabel } = window.HAU_NOTES_SHARED;
+    const NOTIFY_STORAGE_KEY = 'hau_sticky_notified_v1';
+    const NOTIFY_ENABLED_KEY = 'hau_sticky_notify_on';
+
+    const CLIP_SVG = `<svg class="toast-clip" viewBox="0 0 24 44" fill="none">
+      <path d="M7 10 V31 C7 35.5 10.5 39 15 39 C19.5 39 22 35.5 22 31 V8 C22 4.2 19 1.5 15.2 1.5 C11.4 1.5 8.5 4.2 8.5 8 V27 C8.5 29.5 10.5 31.5 13 31.5 C15.5 31.5 17.5 29.5 17.5 27 V11"
+            stroke="#2563EB" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M7.6 10 V31 C7.6 35 10.8 38.2 15 38.2" stroke="#93C5FD" stroke-width="0.9" stroke-linecap="round"/>
+    </svg>`;
+
+    let notes = [];
+    let ws = null;
+    let activeToasts = [];
+    let firstScanDone = false;
+
+    function isNotifyEnabled() {
+      return localStorage.getItem(NOTIFY_ENABLED_KEY) !== '0';
+    }
+
+    function loadNotifiedMap() {
+      try {
+        return JSON.parse(localStorage.getItem(NOTIFY_STORAGE_KEY) || '{}') || {};
+      } catch {
+        return {};
+      }
+    }
+
+    function saveNotifiedMap(map) {
+      try {
+        const entries = Object.entries(map);
+        if (entries.length > 300) {
+          entries.sort((a, b) => (b[1] || 0) - (a[1] || 0));
+          map = Object.fromEntries(entries.slice(0, 200));
+        }
+        localStorage.setItem(NOTIFY_STORAGE_KEY, JSON.stringify(map));
+      } catch {}
+    }
+
+    function playGentleChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [523.25, 659.25].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.13);
+          gain.gain.setValueAtTime(0.001, now + i * 0.13);
+          gain.gain.exponentialRampToValueAtTime(0.045, now + i * 0.13 + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.13 + 0.55);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.13);
+          osc.stop(now + i * 0.13 + 0.6);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 1400);
+      } catch {}
+    }
+
+    function syncToastWindowState() {
+      if (!window.ipc) return;
+      const els = document.querySelectorAll('.paper-toast:not(.closing)');
+      const rects = [];
+      els.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          rects.push({ x: Math.max(0, r.left - 48), y: Math.max(0, r.top - 12), w: r.width + 56, h: r.height + 20 });
+        }
+      });
+      window.ipc.postMessage(JSON.stringify({
+        cmd: 'toast-state',
+        visible: rects.length > 0,
+        rects
+      }));
+    }
+
+    function getNoteTitle(n) {
+      for (const b of (n.blocks || [])) {
+        if (b.kind === 'text' && b.text && b.text.trim()) {
+          return b.text.trim().split('\n')[0].slice(0, 36);
+        }
+      }
+      return 'Ghi chú HAU';
+    }
+
+    function dismissToast(key) {
+      const idx = activeToasts.findIndex((t) => t.key === key);
+      if (idx === -1) return;
+      const item = activeToasts[idx];
+      clearTimeout(item.timer);
+      activeToasts.splice(idx, 1);
+      if (item.el) {
+        item.el.classList.add('closing');
+        setTimeout(() => {
+          item.el.remove();
+          syncToastWindowState();
+        }, 210);
+      } else {
+        syncToastWindowState();
+      }
+    }
+
+    function showToast({ key, noteId, blockId, todoId, taskText, dueLabel, noteTitle }) {
+      if (activeToasts.some((t) => t.key === key)) return;
+      while (activeToasts.length >= 3) {
+        dismissToast(activeToasts[0].key);
+      }
+
+      const wrap = document.getElementById('toast-wrap');
+      const card = document.createElement('div');
+      card.className = 'paper-toast';
+      card.title = 'Nhấn để mở ngay công việc này';
+      card.innerHTML = `
+        ${CLIP_SVG}
+        <div class="toast-head">
+          <span class="toast-badge">🔔 ${dueLabel}</span>
+          <button class="toast-close" type="button" title="Đóng thông báo">✕</button>
+        </div>
+        <div class="toast-task">${(taskText || 'Việc cần làm...').replace(/</g, '&lt;')}</div>
+        <div class="toast-foot">
+          <span class="toast-source">📌 ${noteTitle.replace(/</g, '&lt;')} · <strong>Mở ↗</strong></span>
+          <div class="toast-actions">
+            <button class="t-btn snooze-btn" type="button" title="Nhắc lại sau 10 phút">+10p</button>
+            <button class="t-btn done-btn" type="button" title="Đánh dấu hoàn thành">✓ Xong</button>
+          </div>
+        </div>
+      `;
+
+      const entry = { key, noteId, blockId, todoId, el: card, timer: null };
+
+      card.querySelector('.toast-close').addEventListener('click', (e) => {
+        e.stopPropagation();
+        dismissToast(key);
+      });
+
+      card.querySelector('.snooze-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const n = notes.find((x) => x.id === noteId);
+        const blk = n && (n.blocks || []).find((b) => b.id === blockId);
+        const todo = blk && (blk.todos || []).find((t) => t.id === todoId);
+        if (n && todo) {
+          const d = new Date(Date.now() + 10 * 60 * 1000);
+          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+          todo.due = iso;
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'update', note: { id: n.id, blocks: n.blocks } }));
+          }
+        }
+        dismissToast(key);
+      });
+
+      card.querySelector('.done-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const n = notes.find((x) => x.id === noteId);
+        const blk = n && (n.blocks || []).find((b) => b.id === blockId);
+        const todo = blk && (blk.todos || []).find((t) => t.id === todoId);
+        if (n && todo) {
+          todo.done = true;
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'update', note: { id: n.id, blocks: n.blocks } }));
+          }
+        }
+        dismissToast(key);
+      });
+
+      card.addEventListener('click', () => {
+        if (window.ipc) {
+          window.ipc.postMessage(JSON.stringify({
+            cmd: 'focus-task',
+            noteId,
+            blockId: blockId || '',
+            todoId: todoId || ''
+          }));
+        }
+        dismissToast(key);
+      });
+
+      activeToasts.push(entry);
+      wrap.appendChild(card);
+      playGentleChime();
+      requestAnimationFrame(() => syncToastWindowState());
+      setTimeout(() => syncToastWindowState(), 380);
+    }
+
+    function checkDueTasks() {
+      if (!isNotifyEnabled()) return;
+      const now = Date.now();
+      const notified = loadNotifiedMap();
+      let changed = false;
+      const candidates = [];
+
+      for (const n of notes) {
+        const noteTitle = getNoteTitle(n);
+        for (const blk of (n.blocks || [])) {
+          if (blk.kind !== 'todo') continue;
+          for (const t of (blk.todos || [])) {
+            if (t.done || !t.due) continue;
+            const dueTs = new Date(t.due).getTime();
+            if (isNaN(dueTs)) continue;
+            if (now >= dueTs) {
+              const key = `due::${t.id}::${t.due}`;
+              if (!notified[key]) {
+                candidates.push({
+                  key,
+                  dueTs,
+                  noteId: n.id,
+                  blockId: blk.id,
+                  todoId: t.id,
+                  taskText: t.text || 'Việc cần hoàn thành',
+                  dueLabel: `Đến hạn ${formatDueLabel(t.due).replace('⏰ ', '')}`,
+                  noteTitle
+                });
+              }
+            }
+          }
+        }
+      }
+
+      candidates.sort((a, b) => b.dueTs - a.dueTs);
+      const limit = firstScanDone ? 3 : 2;
+      firstScanDone = true;
+
+      candidates.forEach((c, idx) => {
+        notified[c.key] = now;
+        changed = true;
+        if (idx < limit) {
+          showToast(c);
+        }
+      });
+
+      if (changed) saveNotifiedMap(notified);
+    }
+
+    function triggerTestNotification() {
+      for (const n of notes) {
+        for (const blk of (n.blocks || [])) {
+          if (blk.kind === 'todo' && (blk.todos || []).length > 0) {
+            const target = blk.todos.find((t) => !t.done) || blk.todos[0];
+            showToast({
+              key: 'test-' + Date.now(),
+              noteId: n.id,
+              blockId: blk.id,
+              todoId: target.id,
+              taskText: target.text || 'Việc cần làm mẫu',
+              dueLabel: target.due ? formatDueLabel(target.due).replace('⏰ ', '') : 'Nhắc việc nhẹ',
+              noteTitle: getNoteTitle(n)
+            });
+            return;
+          }
+        }
+      }
+      if (notes.length > 0) {
+        const n = notes[0];
+        const firstBlk = (n.blocks || [])[0];
+        showToast({
+          key: 'test-' + Date.now(),
+          noteId: n.id,
+          blockId: firstBlk ? firstBlk.id : '',
+          todoId: '',
+          taskText: getNoteTitle(n),
+          dueLabel: 'Nhắc việc nhẹ',
+          noteTitle: getNoteTitle(n)
+        });
+      }
+    }
+
+    try {
+      const bus = new BroadcastChannel('hau_sticky_bus');
+      bus.onmessage = (ev) => {
+        const data = ev.data || {};
+        if (data.type === 'test-notify') {
+          triggerTestNotification();
+        } else if (data.type === 'notify-setting' && !data.enabled) {
+          [...activeToasts].forEach((t) => dismissToast(t.key));
+        }
+      };
+    } catch {}
+
+    function connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'init' || msg.type === 'sync') {
+            notes = (msg.notes || []).map(normalizeNote);
+            // Auto-close toasts whose tasks were completed, deleted, or rescheduled into the future
+            const now = Date.now();
+            [...activeToasts].forEach((t) => {
+              if (!t.todoId || String(t.key).startsWith('test-')) return;
+              const n = notes.find((x) => x.id === t.noteId);
+              const blk = n && (n.blocks || []).find((b) => b.id === t.blockId);
+              const todo = blk && (blk.todos || []).find((item) => item.id === t.todoId);
+              if (!todo || todo.done) {
+                dismissToast(t.key);
+              } else if (todo.due) {
+                const dueTs = new Date(todo.due).getTime();
+                if (!isNaN(dueTs) && dueTs > now + 5000) {
+                  dismissToast(t.key);
+                }
+              }
+            });
+            checkDueTasks();
+          }
+        } catch {}
+      };
+      ws.onclose = () => setTimeout(connectWs, 2000);
+    }
+
+    if (Array.isArray(window.__INITIAL_NOTES__)) {
+      notes = window.__INITIAL_NOTES__.map(normalizeNote);
+    }
+    connectWs();
+    setInterval(checkDueTasks, 4000);
+  </script>
+</body>
+</html>

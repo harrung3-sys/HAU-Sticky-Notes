@@ -1,0 +1,27 @@
+[package]
+name = "hau-sticky-notes"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "hau_sticky_notes"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws"] }
+futures-util = "0.3"
+local-ip-address = "0.6"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tao = "0.30"
+tokio = { version = "1", features = ["full"] }
+tray-icon = "0.19"
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+wry = "0.47"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

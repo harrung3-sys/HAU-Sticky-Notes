@@ -1,0 +1,1248 @@
+@font-face {
+  font-family: 'Patrick Hand';
+  src: url('/assets/PatrickHand.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.handwriting {
+  font-family: 'Patrick Hand', 'Segoe Print', cursive;
+}
+
+.note-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+  transition: filter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pin-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+  z-index: 30;
+  transition: filter 0.2s ease;
+}
+
+.note-date {
+  position: absolute;
+  top: 8.5%;
+  left: 17.5%;
+  font-family: 'Patrick Hand', 'Segoe Print', cursive;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  color: #9a3412;
+  background: rgba(254, 240, 138, 0.85);
+  border: 1px solid rgba(180, 83, 9, 0.28);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  z-index: 25;
+  padding: 1px 5px;
+  border-radius: 5px;
+  transition: background 0.15s, color 0.15s, transform 0.15s;
+}
+
+.note-date:hover {
+  background: rgba(253, 224, 71, 0.95);
+  color: #7c2d12;
+  transform: scale(1.04);
+}
+
+.color-popover {
+  display: none;
+  position: absolute;
+  top: -116px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  z-index: 45;
+  width: 196px;
+  gap: 6px;
+  flex-direction: column;
+}
+
+.color-popover.open {
+  display: flex;
+}
+
+.palette-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.palette-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  min-width: 34px;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.22);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.swatch:hover {
+  transform: scale(1.18);
+}
+
+.swatch.active {
+  box-shadow: 0 0 0 2px #2563eb;
+}
+
+@keyframes paper-flutter {
+  0% {
+    transform: perspective(650px) translateY(-4px) scale(1.03) rotateZ(0deg) rotateX(2deg) rotateY(-2deg);
+  }
+  33% {
+    transform: perspective(650px) translateY(-7px) scale(1.04) rotateZ(2.2deg) rotateX(6deg) rotateY(3deg);
+  }
+  66% {
+    transform: perspective(650px) translateY(-5px) scale(1.035) rotateZ(-2deg) rotateX(3deg) rotateY(-3.5deg);
+  }
+  100% {
+    transform: perspective(650px) translateY(-8px) scale(1.045) rotateZ(1.4deg) rotateX(7deg) rotateY(2deg);
+  }
+}
+
+.paper-outline {
+  position: relative;
+  width: 100%;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 50% 12%;
+  transform-style: preserve-3d;
+}
+
+.note-card:not(.selected):hover .paper-outline {
+  transform: translateY(-2px);
+}
+
+.note-card:not(.selected):hover .note-textarea {
+  transform: scale(1.03) translateZ(4px);
+  color: #0f172a;
+}
+
+.note-textarea {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+  caret-color: #2563eb;
+}
+
+@keyframes pen-write {
+  0%, 100% {
+    transform: translate(-3px, -22px) rotate(0deg);
+  }
+  25% {
+    transform: translate(-1px, -25px) rotate(6deg);
+  }
+  50% {
+    transform: translate(-4px, -21px) rotate(-4deg);
+  }
+  75% {
+    transform: translate(-1px, -24px) rotate(5deg);
+  }
+}
+
+@keyframes eraser-rub {
+  0%, 100% {
+    transform: translate(-10px, -18px) rotate(-12deg);
+  }
+  50% {
+    transform: translate(2px, -18px) rotate(12deg);
+  }
+}
+
+.paper-tool {
+  position: absolute;
+  pointer-events: none;
+  z-index: 35;
+  width: 26px;
+  height: 26px;
+  display: none;
+  filter: drop-shadow(1px 3px 3px rgba(0, 0, 0, 0.28));
+  transition: left 0.06s ease-out, top 0.06s ease-out;
+}
+
+.paper-tool.mode-pen {
+  display: block;
+  animation: pen-write 0.45s ease-in-out infinite;
+}
+
+.paper-tool.mode-eraser {
+  display: block;
+  animation: eraser-rub 0.24s ease-in-out infinite;
+}
+
+.floating-toolbar {
+  position: absolute;
+  top: -42px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  z-index: 40;
+  white-space: nowrap;
+}
+
+.note-card.selected .floating-toolbar {
+  display: flex;
+}
+
+.note-card.selected .paper-outline {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.tb-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 15px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+
+.tb-btn:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.tb-btn.danger:hover {
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.tb-btn.active {
+  background: rgba(37, 99, 235, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.35);
+}
+
+.tb-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(15, 23, 42, 0.14);
+  margin: 0 2px;
+}
+
+/* Inner paper content area */
+.note-body {
+  position: absolute;
+  left: 11%;
+  right: 11%;
+  top: 23%;
+  bottom: 13%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.note-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.note-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.note-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: 99px;
+}
+
+/* Reorderable Blocks */
+.block-item {
+  position: relative;
+  border-radius: 6px;
+  padding: 2px;
+  transition: background 0.15s ease;
+}
+
+.note-card.selected .block-item:hover {
+  background: rgba(139, 92, 246, 0.08);
+}
+
+.block-controls {
+  display: none;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  left: auto;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  z-index: 34;
+}
+
+.block-item:has(.todo-list) > .block-controls {
+  top: auto;
+  bottom: 1px;
+}
+
+.note-card.selected:not(:has(textarea:focus, input[type="text"]:focus)) .block-item:hover:not(:has(.collapse-btn:hover)) > .block-controls {
+  display: flex;
+}
+
+.note-card:has(textarea:focus, input[type="text"]:focus) .block-controls,
+.note-card:has(textarea:focus, input[type="text"]:focus) .todo-row-actions {
+  display: none !important;
+}
+
+.blk-btn {
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.blk-btn:hover {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+
+.blk-btn.del:hover {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+
+.blk-drag {
+  cursor: grab;
+  color: #64748b;
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  user-select: none;
+  touch-action: none;
+}
+
+.blk-drag:active {
+  cursor: grabbing;
+}
+
+.note-card.drop-target .paper-outline {
+  outline: 2.5px dashed #2563eb;
+  outline-offset: 4px;
+  border-radius: 8px;
+  transform: scale(1.03);
+}
+
+.drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 999;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1.5px solid #2563eb;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+  color: #1e293b;
+  font-family: 'Patrick Hand', 'Segoe Print', cursive;
+  font-size: 14px;
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Edge & corner resize handles (aligned with visible paper edge) */
+.resize-handle {
+  position: absolute;
+  z-index: 26;
+  touch-action: none;
+}
+.resize-r {
+  top: 22px;
+  right: 0px;
+  width: 20px;
+  bottom: 22px;
+  cursor: ew-resize;
+}
+.resize-l {
+  top: 22px;
+  left: 0px;
+  width: 20px;
+  bottom: 22px;
+  cursor: ew-resize;
+}
+.resize-b {
+  left: 22px;
+  right: 22px;
+  bottom: 0px;
+  height: 20px;
+  cursor: ns-resize;
+}
+.resize-t {
+  left: 22px;
+  right: 22px;
+  top: 0px;
+  height: 20px;
+  cursor: ns-resize;
+}
+.resize-tl {
+  left: 0px;
+  top: 0px;
+  width: 28px;
+  height: 28px;
+  cursor: nwse-resize;
+}
+.resize-tr {
+  right: 0px;
+  top: 0px;
+  width: 28px;
+  height: 28px;
+  cursor: nesw-resize;
+}
+.resize-br {
+  right: 0px;
+  bottom: 0px;
+  width: 28px;
+  height: 28px;
+  cursor: nwse-resize;
+}
+.resize-bl {
+  left: 0px;
+  bottom: 0px;
+  width: 28px;
+  height: 28px;
+  cursor: nesw-resize;
+}
+
+.note-card.selected .resize-br::after {
+  content: "";
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  width: 9px;
+  height: 9px;
+  border-right: 2.5px solid #8b5cf6;
+  border-bottom: 2.5px solid #8b5cf6;
+  border-radius: 0 0 2px 0;
+  opacity: 0.85;
+}
+
+/* Multi-image grid */
+.images-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  align-items: start;
+}
+
+.images-grid.single {
+  grid-template-columns: 1fr;
+}
+
+.photo-tile {
+  position: relative;
+  border-radius: 4px;
+  background: #fff;
+  padding: 2px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
+}
+
+/* Giữ đúng tỷ lệ ảnh gốc (dọc / ngang / vuông) — không cắt xén */
+.photo-tile img {
+  width: 100%;
+  height: auto;
+  max-height: 160px;
+  object-fit: contain;
+  display: block;
+  border-radius: 3px;
+  margin: 0 auto;
+}
+
+.images-grid.single .photo-tile img {
+  width: auto;
+  max-width: 100%;
+  max-height: 260px;
+}
+
+.images-grid.single .photo-tile {
+  justify-self: center;
+  max-width: 100%;
+}
+
+.photo-del {
+  display: none;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(239, 68, 68, 0.92);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.note-card.selected .photo-del {
+  display: flex;
+}
+
+/* Freehand drawing overlay */
+.draw-layer {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 22%;
+  bottom: 12%;
+  width: 80%;
+  height: 66%;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.note-card.drawing-active .draw-layer {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.draw-tools {
+  display: none;
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  z-index: 42;
+}
+
+.note-card.drawing-active .draw-tools {
+  display: flex;
+}
+
+/* To-Do List */
+.todo-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 4px;
+}
+
+.todo-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 6px;
+  row-gap: 1px;
+  border-radius: 6px;
+  transition: margin-left 0.15s ease, background 0.12s ease;
+}
+
+.block-item.lvl-1,
+.todo-row.lvl-1 {
+  margin-left: 14px;
+  border-left: 2px solid rgba(180, 83, 9, 0.35);
+  padding-left: 6px;
+}
+
+.block-item.lvl-2,
+.todo-row.lvl-2 {
+  margin-left: 28px;
+  border-left: 2px dashed rgba(37, 99, 235, 0.38);
+  padding-left: 6px;
+}
+
+.block-item.lvl-3,
+.todo-row.lvl-3 {
+  margin-left: 42px;
+  border-left: 2px dotted rgba(16, 185, 129, 0.48);
+  padding-left: 6px;
+}
+
+.todo-row-actions {
+  display: none;
+  position: absolute;
+  top: -2px;
+  right: 30px;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  z-index: 35;
+}
+
+.todo-row:has(.todo-due-pill:not(.empty)) .todo-row-actions {
+  right: 30px;
+}
+
+.note-card.selected:not(:has(textarea:focus, input[type="text"]:focus)) .todo-row:hover:not(:has(.todo-due-wrap:hover, .collapse-btn:hover, .todo-del:hover)) .todo-row-actions {
+  display: flex;
+}
+
+.todo-drag-handle {
+  cursor: grab;
+  touch-action: none;
+  font-size: 12px;
+  color: #64748b;
+  min-width: 20px;
+  min-height: 22px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  line-height: 18px;
+}
+
+.todo-row.todo-drop-above {
+  box-shadow: inset 0 2px 0 #2563eb;
+}
+
+.todo-row.todo-drop-below {
+  box-shadow: inset 0 -2px 0 #2563eb;
+}
+
+/* Collapse / Expand parent levels */
+.block-item.has-children {
+  padding-left: 22px;
+}
+
+.block-item.has-children:has(> .collapse-btn.is-collapsed) {
+  padding-left: 30px;
+}
+
+.collapse-btn {
+  flex-shrink: 0;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(255, 255, 255, 0.78);
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 1px;
+  z-index: 40;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.collapse-btn:hover {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+  transform: scale(1.06);
+}
+
+.collapse-btn.is-collapsed {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.collapse-btn.is-collapsed:hover {
+  background: #fde68a;
+  color: #78350f;
+}
+
+.block-item > .collapse-btn {
+  position: absolute;
+  left: 0px;
+  top: 4px;
+  z-index: 40;
+}
+
+.block-item.lvl-1 > .collapse-btn,
+.block-item.lvl-2 > .collapse-btn,
+.block-item.lvl-3 > .collapse-btn {
+  left: 4px;
+}
+
+.collapse-badge {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.todo-check {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: #2563eb;
+  cursor: pointer;
+  flex-shrink: 0;
+  z-index: 5;
+}
+
+.todo-check::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+
+.todo-input {
+  flex: 1 1 0;
+  min-width: 60px;
+  order: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  background: transparent;
+  color: #1f2937;
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.todo-input.done {
+  text-decoration: line-through;
+  opacity: 0.52;
+}
+
+.todo-due-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  /* Ngày giờ xuống dòng riêng, thẳng hàng với chữ → chữ không bị rớt từng từ */
+  order: 3;
+  flex-basis: 100%;
+  padding-left: 21px;
+}
+
+.todo-row:has(> .collapse-btn) .todo-due-wrap {
+  padding-left: 45px;
+}
+
+/* Chưa có ngày giờ thì ẩn dòng ngày, chỉ hiện khi đang chọn note để đặt lịch */
+.todo-due-wrap:has(.todo-due-pill.empty) {
+  display: none;
+}
+
+.note-card.selected .todo-due-wrap:has(.todo-due-pill.empty) {
+  display: inline-flex;
+}
+
+.todo-due-pill {
+  border: none;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.todo-due-pill.overdue {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+
+.todo-due-pill.done {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.todo-due-pill.empty {
+  opacity: 0;
+  background: rgba(15, 23, 42, 0.08);
+  color: #475569;
+  transition: opacity 0.15s;
+}
+
+.note-card.selected .todo-due-pill.empty,
+.todo-row:hover .todo-due-pill.empty {
+  opacity: 1;
+}
+
+.todo-due-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+/* Custom 3D Paper Calendar & Time Picker */
+.paper-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.25);
+  z-index: 110;
+}
+
+.paper-picker-backdrop.open {
+  display: flex;
+}
+
+.paper-picker-sheet {
+  position: relative;
+  width: 270px;
+  padding: 20px 16px 14px;
+  background: linear-gradient(165deg, #fdfaf2 0%, #f5efe0 100%);
+  color: #292524;
+  border-radius: 4px 4px 18px 4px;
+  box-shadow:
+    -6px 14px 26px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(120, 113, 108, 0.2);
+  font-family: 'Patrick Hand', 'Segoe Print', cursive;
+}
+
+.paper-picker-sheet::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: rgba(180, 83, 9, 0.08);
+  border-bottom: 1px dashed rgba(120, 113, 108, 0.22);
+}
+
+.paper-picker-pin {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  filter: drop-shadow(1px 3px 3px rgba(0, 0, 0, 0.3));
+}
+
+.pp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  margin-bottom: 8px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.pp-nav-btn {
+  border: none;
+  background: rgba(0, 0, 0, 0.06);
+  color: #292524;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.pp-nav-btn:hover {
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.pp-weekdays,
+.pp-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  gap: 2px;
+}
+
+.pp-weekdays span {
+  font-size: 12px;
+  color: #78716c;
+}
+
+.pp-day {
+  border: none;
+  background: transparent;
+  color: #292524;
+  font-family: inherit;
+  font-size: 15px;
+  height: 28px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.pp-day:hover {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.pp-day.other {
+  opacity: 0.35;
+}
+
+.pp-day.selected {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1d4ed8;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+
+.pp-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(120, 113, 108, 0.25);
+}
+
+.pp-time-input {
+  width: 48px;
+  text-align: center;
+  border: 1px solid rgba(120, 113, 108, 0.3);
+  background: rgba(255, 255, 255, 0.65);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 17px;
+  padding: 2px 4px;
+  color: #1f2937;
+}
+
+.pp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.pp-chip {
+  border: 1px dashed rgba(120, 113, 108, 0.35);
+  background: rgba(255, 255, 255, 0.55);
+  color: #44403c;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.pp-chip:hover {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+
+.pp-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.pp-clear {
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-family: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.pp-done {
+  border: none;
+  background: #2563eb;
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.todo-del {
+  order: 2;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 13px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.12s, color 0.12s;
+  position: relative;
+  z-index: 5;
+}
+
+.todo-del:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.note-card.selected .todo-del,
+.todo-row:hover .todo-del {
+  opacity: 1;
+}
+
+.todo-add-btn {
+  display: none;
+  margin-top: 4px;
+  border: 1px dashed rgba(37, 99, 235, 0.4);
+  background: rgba(255, 255, 255, 0.45);
+  color: #1d4ed8;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.note-card.selected .todo-add-btn {
+  display: block;
+}
+
+/* Freehand Drawing */
+.draw-canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 6px;
+}
+
+.draw-tools {
+  display: none;
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  z-index: 42;
+}
+
+.note-card.selected .draw-tools,
+.note-card.drawing-active .draw-tools {
+  display: flex;
+}
+
+.draw-tools .tb-btn {
+  min-width: 30px;
+  min-height: 30px;
+  font-size: 16px;
+}
+
+.ink-dot {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ink-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.draw-size-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 4px;
+  border-left: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.draw-step-btn {
+  border: none;
+  background: rgba(15, 23, 42, 0.06);
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 700;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.draw-step-btn:hover {
+  background: rgba(37, 99, 235, 0.16);
+}
+
+.draw-size-slider {
+  width: 44px;
+  height: 16px;
+  accent-color: #2563eb;
+  cursor: pointer;
+  margin: 0;
+}
+
+.draw-size-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.draw-size-preview-dot {
+  border-radius: 50%;
+  transition: width 0.08s ease, height 0.08s ease, background 0.12s ease;
+}
+
+.ink-dot.active {
+  box-shadow: 0 0 0 2px #2563eb;
+}
+
+/* Image Note */
+.image-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.note-photo {
+  max-width: 100%;
+  max-height: 82%;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  background: #fff;
+  padding: 3px;
+}
+
+.image-pick-btn {
+  border: 1px dashed rgba(37, 99, 235, 0.5);
+  background: rgba(255, 255, 255, 0.65);
+  color: #1e40af;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Task jump spotlight from gentle notification */
+@keyframes taskSpotlightPulse {
+  0% {
+    background: rgba(250, 204, 21, 0.72);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    background: rgba(254, 240, 138, 0.42);
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.2);
+  }
+  100% {
+    background: rgba(250, 204, 21, 0.65);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.4);
+  }
+}
+
+.todo-row.task-spotlight,
+.block-item.task-spotlight {
+  animation: taskSpotlightPulse 0.85s ease-in-out 3;
+  border-radius: 7px;
+}
+
+@keyframes cardAttentionHop {
+  0% { margin-top: 0; }
+  30% { margin-top: -8px; }
+  65% { margin-top: 2px; }
+  100% { margin-top: 0; }
+}
+
+.note-card.card-hop {
+  animation: cardAttentionHop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 60 !important;
+}

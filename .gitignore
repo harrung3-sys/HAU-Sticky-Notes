@@ -1,0 +1,13 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# User data & logs
+notes.json
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
