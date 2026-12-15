@@ -84,8 +84,12 @@ foreach ($tool in @("cargo", "git", "gh")) {
     }
 }
 
-& gh auth status *> $null
-if ($LASTEXITCODE -ne 0) {
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& gh auth status 2>&1 | Out-Null
+$ghAuthOk = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEap
+if (-not $ghAuthOk) {
     Write-Host "[LOI] Ban chua dang nhap GitHub CLI. Hay chay lenh sau 1 lan:" -ForegroundColor Red
     Write-Host "      gh auth login" -ForegroundColor Yellow
     exit 1
@@ -276,8 +280,12 @@ if (-not $NoPush) {
 # 8. Create or update GitHub Release
 Write-Host ""
 Write-Host "[RELEASE] Dang tao/cap nhat GitHub Release $Tag tren $RepoSlug..." -ForegroundColor Cyan
-& gh release view $Tag --repo $RepoSlug *> $null
-if ($LASTEXITCODE -eq 0) {
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& gh release view $Tag --repo $RepoSlug 2>&1 | Out-Null
+$releaseExists = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEap
+if ($releaseExists) {
     & gh release upload $Tag $AssetPath $MetadataPath --repo $RepoSlug --clobber
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[LOI] Upload asset len GitHub Release that bai." -ForegroundColor Red
@@ -297,8 +305,12 @@ Write-Host "[OK] GitHub Release da san sang: https://github.com/$RepoSlug/releas
 # 9. Best-effort instant GHub Store sync trigger
 Write-Host ""
 Write-Host "[GHUB] Dang kich hoat dong bo GHub Store..." -ForegroundColor Cyan
-& gh workflow run sync_external_apps.yml --repo truonggiangle1997/ghub_store *> $null
-if ($LASTEXITCODE -eq 0) {
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& gh workflow run sync_external_apps.yml --repo truonggiangle1997/ghub_store 2>&1 | Out-Null
+$syncTriggered = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEap
+if ($syncTriggered) {
     Write-Host "[OK] Da kich hoat dong bo GHub Store ngay lap tuc!" -ForegroundColor Green
 } else {
     Write-Host "[INFO] Release da len GitHub thanh cong. GHub Store se tu dong dong bo trong toi da ~15 phut." -ForegroundColor Yellow
