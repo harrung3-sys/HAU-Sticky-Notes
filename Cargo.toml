@@ -25,3 +25,6 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+[package.metadata.ghub]
+version_code = 1
